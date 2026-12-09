@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -29,6 +30,7 @@ import { useLocalBudgets } from '../hooks/useBudgets';
 import { useCombinedSummary } from '../hooks/useCombinedTransactions';
 import { getQueryTimeFormat } from '../lib/date-utils';
 import { CATEGORY_COLORS, CATEGORY_ICONS } from '../lib/categoryVisuals';
+import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import CategoryIcon from './CategoryIcon';
 import { AppButton, FormInput, SheetHeader } from './ui';
 
@@ -75,6 +77,14 @@ export default function AddTransactionSheet({
   const [newCategoryColor, setNewCategoryColor] = useState(CATEGORY_COLORS[0]);
   const [newCategoryIcon, setNewCategoryIcon] = useState(CATEGORY_ICONS[0].name);
   const [addCategoryError, setAddCategoryError] = useState('');
+  const formScrollRef = useRef<ScrollView>(null);
+
+  const revealFocusedField = (focus: 'start' | 'end') => {
+    setTimeout(() => {
+      if (focus === 'end') formScrollRef.current?.scrollToEnd({ animated: true });
+      else formScrollRef.current?.scrollTo({ y: 0, animated: true });
+    }, Platform.OS === 'android' ? 320 : 120);
+  };
 
   // Budget tracking calculations
   const parsedDate = new Date(date);
@@ -266,6 +276,7 @@ export default function AddTransactionSheet({
     ? CATEGORY_COLORS
     : [newCategoryColor, ...CATEGORY_COLORS];
   const isDeleting = deleteTransaction.isPending || deleteTransactionLocal.isPending;
+  const keyboardHeight = useKeyboardHeight();
 
   const renderFieldError = (message: string) => (
     <View style={styles.fieldErrorRow} accessibilityLiveRegion="polite">
@@ -288,7 +299,7 @@ export default function AddTransactionSheet({
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.keyboardContainer}
+          style={[styles.keyboardContainer, { paddingBottom: keyboardHeight }]}
         >
           <SafeAreaView
             edges={['bottom']}
@@ -307,9 +318,12 @@ export default function AddTransactionSheet({
             </View>
 
             <ScrollView
+              ref={formScrollRef}
               style={styles.formScroll}
               contentContainerStyle={styles.formContent}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              automaticallyAdjustKeyboardInsets
               showsVerticalScrollIndicator={false}
             >
               <View
@@ -341,6 +355,7 @@ export default function AddTransactionSheet({
                     selectionColor={typeColor}
                     value={amount}
                     onChangeText={setAmount}
+                    onFocus={() => revealFocusedField('start')}
                     keyboardType="decimal-pad"
                     returnKeyType="done"
                     accessibilityLabel={`${typeLabel} amount in Indian rupees`}
@@ -355,7 +370,10 @@ export default function AddTransactionSheet({
                 accessibilityRole="button"
                 accessibilityLabel={selectedCategory ? `Category: ${selectedCategory.name}. Change category` : 'Select a category'}
                 accessibilityState={{ expanded: showCategoryPicker }}
-                onPress={() => setShowCategoryPicker(true)}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setShowCategoryPicker(true);
+                }}
                 style={({ pressed }) => [
                   styles.selector,
                   {
@@ -394,7 +412,10 @@ export default function AddTransactionSheet({
                 accessibilityRole="button"
                 accessibilityLabel={`Date: ${format(new Date(date), 'MMMM d, yyyy')}. Change date`}
                 accessibilityState={{ expanded: showCalendar }}
-                onPress={() => setShowCalendar(true)}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setShowCalendar(true);
+                }}
                 style={({ pressed }) => [
                   styles.selector,
                   styles.dateSelector,
@@ -428,6 +449,7 @@ export default function AddTransactionSheet({
                   selectionColor={typeColor}
                   value={description}
                   onChangeText={setDescription}
+                  onFocus={() => revealFocusedField('end')}
                   multiline
                   numberOfLines={3}
                   textAlignVertical="top"
@@ -593,7 +615,7 @@ export default function AddTransactionSheet({
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}
+          style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop, paddingBottom: keyboardHeight }]}
         >
           <SafeAreaView
             edges={['bottom']}
@@ -813,7 +835,7 @@ const styles = StyleSheet.create({
   },
   formContent: {
     paddingHorizontal: 22,
-    paddingBottom: 5,
+    paddingBottom: 24,
   },
   amountCard: {
     borderRadius: 24,

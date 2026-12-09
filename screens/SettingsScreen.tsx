@@ -268,7 +268,7 @@ export default function SettingsScreen() {
       <Modal visible={passwordVisible} transparent animationType="slide" onRequestClose={closePasswordSheet}>
         <KeyboardAvoidingView
           style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={[styles.passwordSheet, { backgroundColor: theme.colors.surface }]}>
             <SheetHeader

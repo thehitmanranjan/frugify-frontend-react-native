@@ -36,7 +36,7 @@ export default function AuthLayout({
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.colors.hero }]} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           style={[styles.flex, { backgroundColor: theme.colors.background }]}

@@ -214,7 +214,7 @@ export default function InsightsSheet({ isVisible, onClose }: InsightsSheetProps
         style={[styles.modalContainer, { backgroundColor: theme.colors.backdrop }]}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.keyboardContainer}
         >
           <SafeAreaView

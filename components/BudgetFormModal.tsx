@@ -99,7 +99,7 @@ export default function BudgetFormModal({ visible, onClose, onSubmit, initialDat
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
         <View style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}>
-          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalContainer}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalContainer}>
             <View style={[styles.sheet, { backgroundColor: theme.colors.surface }]}>
               <SheetHeader
                 title={isEditing ? 'Edit budget' : 'Create a budget'}

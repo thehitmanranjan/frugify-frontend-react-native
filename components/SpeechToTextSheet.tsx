@@ -51,7 +51,7 @@ export default function SpeechToTextSheet({ isVisible, onClose }: SpeechToTextSh
         style={[styles.modalContainer, { backgroundColor: theme.colors.backdrop }]}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.keyboardContainer}
         >
           <SafeAreaView

@@ -179,7 +179,7 @@ export default function CategoriesScreen() {
       <Modal visible={dialogVisible} transparent animationType="slide" onRequestClose={() => setDialogVisible(false)}>
         <KeyboardAvoidingView
           style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={[styles.editorSheet, { backgroundColor: theme.colors.surface }]}>
             <View style={styles.editorHeader}>

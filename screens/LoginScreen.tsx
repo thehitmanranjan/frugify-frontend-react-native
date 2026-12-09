@@ -202,7 +202,7 @@ export default function LoginScreen({ onCreateAccount }: { onCreateAccount: () =
       <Modal visible={resetVisible} transparent animationType="slide" onRequestClose={closeReset}>
         <KeyboardAvoidingView
           style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={[styles.resetSheet, { backgroundColor: theme.colors.surface }]}>
             <SheetHeader
