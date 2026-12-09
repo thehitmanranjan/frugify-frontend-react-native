@@ -6,6 +6,8 @@ _active.uusver
 # Android signing credentials and local build outputs
 *.keystore
 *.jks
+upload_certificate.pem
+key.properties
 android/app/*.keystore
 android/app/*.jks
 android/gradle.properties
