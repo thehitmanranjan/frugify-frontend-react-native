@@ -2,3 +2,13 @@
 node_modules
 _active.uusver
 .vscode/
+
+# Android signing credentials and local build outputs
+*.keystore
+*.jks
+android/app/*.keystore
+android/app/*.jks
+android/gradle.properties
+android/.gradle/
+android/app/build/
+android/build/

@@ -1,156 +1,168 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Button } from 'react-native-paper';
-import { useDate } from '../contexts/DateContext';
-import { useTheme } from '../contexts/ThemeContext'; // Import useTheme
 import { Calendar } from 'react-native-calendars';
 import { format } from 'date-fns';
+import { useDate } from '../contexts/DateContext';
+import { useTheme } from '../contexts/ThemeContext';
+import { AppButton, SheetHeader } from './ui';
 
 export default function DateSelector() {
-  const { theme } = useTheme(); // Use theme from context
+  const { theme } = useTheme();
   const [calendarVisible, setCalendarVisible] = useState(false);
-  const { 
-    currentDate, 
+  const {
+    currentDate,
     formattedPeriod,
-    goToPreviousPeriod, 
+    goToPreviousPeriod,
     goToNextPeriod,
     resetToToday,
-    setCurrentDate
+    setCurrentDate,
   } = useDate();
 
-  const handleDateSelect = (date: any) => {
-    // Format from YYYY-MM-DD to a Date object
-    const selectedDate = new Date(date.dateString);
-    setCurrentDate(selectedDate);
-    setCalendarVisible(false);
-  };
-
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.surface }]}>
-      <TouchableOpacity onPress={goToPreviousPeriod} style={styles.button}>
-        <MaterialCommunityIcons name="chevron-left" size={24} color={theme.colors.text} />
-      </TouchableOpacity>
-      
-      <TouchableOpacity 
-        style={styles.periodButton}
-        onPress={() => setCalendarVisible(true)}
-      >
-        <Text style={[styles.periodText, { color: theme.colors.text }]}>{formattedPeriod}</Text>
-        <MaterialCommunityIcons name="chevron-down" size={16} color={theme.colors.text} />
-      </TouchableOpacity>
-      
-      <TouchableOpacity onPress={goToNextPeriod} style={styles.button}>
-        <MaterialCommunityIcons name="chevron-right" size={24} color={theme.colors.text} />
-      </TouchableOpacity>
+    <>
+      <View style={[styles.container, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+        <Pressable
+          onPress={goToPreviousPeriod}
+          accessibilityRole="button"
+          accessibilityLabel="Previous period"
+          hitSlop={6}
+          style={({ pressed }) => [styles.arrowButton, { backgroundColor: theme.colors.surfaceVariant }, pressed && styles.pressed]}
+        >
+          <MaterialCommunityIcons name="chevron-left" size={23} color={theme.colors.text} />
+        </Pressable>
 
-      {/* Calendar Modal - Modal itself is not directly styled by theme here, but its content is */}
+        <Pressable
+          style={({ pressed }) => [styles.periodButton, pressed && styles.pressed]}
+          onPress={() => setCalendarVisible(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Choose date. Current period ${formattedPeriod}`}
+        >
+          <MaterialCommunityIcons name="calendar-blank-outline" size={18} color={theme.colors.primary} />
+          <Text style={[styles.periodText, { color: theme.colors.text }]} numberOfLines={1}>{formattedPeriod}</Text>
+          <MaterialCommunityIcons name="chevron-down" size={16} color={theme.colors.placeholder} />
+        </Pressable>
+
+        <Pressable
+          onPress={goToNextPeriod}
+          accessibilityRole="button"
+          accessibilityLabel="Next period"
+          hitSlop={6}
+          style={({ pressed }) => [styles.arrowButton, { backgroundColor: theme.colors.surfaceVariant }, pressed && styles.pressed]}
+        >
+          <MaterialCommunityIcons name="chevron-right" size={23} color={theme.colors.text} />
+        </Pressable>
+      </View>
+
       <Modal
         visible={calendarVisible}
-        transparent={true}
-        animationType="fade"
+        transparent
+        animationType="slide"
         onRequestClose={() => setCalendarVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.calendarContainer, { backgroundColor: theme.colors.surface }]}>
+        <View style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}>
+          <View style={[styles.calendarSheet, { backgroundColor: theme.colors.surface }]}>
+            <SheetHeader title="Choose a date" subtitle="Jump to any day in your financial history." onClose={() => setCalendarVisible(false)} />
             <Calendar
               current={format(currentDate, 'yyyy-MM-dd')}
-              onDayPress={handleDateSelect}
+              onDayPress={(date: { dateString: string }) => {
+                setCurrentDate(new Date(date.dateString));
+                setCalendarVisible(false);
+              }}
               markedDates={{
-                [format(currentDate, 'yyyy-MM-dd')]: { selected: true, selectedColor: theme.colors.primary }
+                [format(currentDate, 'yyyy-MM-dd')]: {
+                  selected: true,
+                  selectedColor: theme.colors.primary,
+                },
               }}
               theme={{
                 calendarBackground: theme.colors.surface,
-                textSectionTitleColor: theme.colors.placeholder,
+                textSectionTitleColor: theme.colors.textSecondary,
                 selectedDayBackgroundColor: theme.colors.primary,
-                selectedDayTextColor: theme.colors.surface,
+                selectedDayTextColor: theme.colors.onPrimary,
                 todayTextColor: theme.colors.primary,
                 dayTextColor: theme.colors.text,
                 textDisabledColor: theme.colors.placeholder,
                 dotColor: theme.colors.primary,
-                selectedDotColor: theme.colors.surface,
+                selectedDotColor: theme.colors.onPrimary,
                 arrowColor: theme.colors.primary,
                 monthTextColor: theme.colors.text,
                 indicatorColor: theme.colors.primary,
-                // textDayFontFamily: 'monospace',
-                // textMonthFontFamily: 'monospace',
-                // textDayHeaderFontFamily: 'monospace',
-                textDayFontWeight: '300',
-                textMonthFontWeight: 'bold',
-                textDayHeaderFontWeight: '300',
-                textDayFontSize: 16,
-                textMonthFontSize: 16,
-                textDayHeaderFontSize: 16
+                textDayFontWeight: '500',
+                textMonthFontWeight: '700',
+                textDayHeaderFontWeight: '600',
+                textDayFontSize: 15,
+                textMonthFontSize: 18,
+                textDayHeaderFontSize: 12,
+              }}
+              style={styles.calendar}
+            />
+            <AppButton
+              label="Back to today"
+              icon="calendar-today"
+              variant="secondary"
+              onPress={() => {
+                resetToToday();
+                setCalendarVisible(false);
               }}
             />
-            <View style={styles.calendarActions}>
-              <Button 
-                mode="outlined" 
-                onPress={() => setCalendarVisible(false)}
-                style={[styles.calendarButton, { borderColor: theme.colors.primary }]}
-                labelStyle={{ color: theme.colors.primary }}
-              >
-                Cancel
-              </Button>
-              <Button 
-                mode="contained"
-                onPress={() => {
-                  resetToToday();
-                  setCalendarVisible(false);
-                }}
-                style={[styles.calendarButton, { backgroundColor: theme.colors.primary }]}
-                labelStyle={{ color: theme.colors.surface }}
-              >
-                Today
-              </Button>
-            </View>
           </View>
         </View>
       </Modal>
-    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { // Base container style, background color will be overridden by theme
+  container: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 8,
+    marginHorizontal: 20,
+    marginBottom: 16,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 6,
   },
-  button: { // Icon color will be overridden by theme
-    padding: 4,
-  },
-  periodButton: { // Text and icon color will be overridden by theme
-    flexDirection: 'row',
+  arrowButton: {
+    width: 39,
+    height: 39,
+    borderRadius: 13,
     alignItems: 'center',
-    paddingVertical: 4,
-    paddingHorizontal: 12,
-    borderRadius: 4,
-  },
-  periodText: { // Text color will be overridden by theme
-    fontSize: 15,
-    fontWeight: '500',
-    marginRight: 4,
-  },
-  modalOverlay: { // Consider if this needs theming (e.g. different overlay color for dark mode)
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
     justifyContent: 'center',
-    alignItems: 'center',
   },
-  calendarContainer: { // Background color will be overridden by theme
-    borderRadius: 10,
-    padding: 16,
-    width: '85%',
-    maxWidth: 350,
-  },
-  calendarActions: {
+  periodButton: {
+    flex: 1,
+    minHeight: 40,
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginTop: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 5,
   },
-  calendarButton: { // Button colors will be overridden by theme
-    marginLeft: 8,
+  periodText: {
+    flexShrink: 1,
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '700',
+    letterSpacing: -0.1,
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  calendarSheet: {
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 32,
+  },
+  calendar: {
+    marginHorizontal: -8,
+    marginBottom: 18,
+  },
+  pressed: {
+    opacity: 0.6,
   },
 });

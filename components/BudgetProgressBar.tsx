@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../contexts/ThemeContext';
 import { formatCurrency } from '../lib/formatters';
 
@@ -12,85 +12,59 @@ interface BudgetProgressBarProps {
   compact?: boolean;
 }
 
-export default function BudgetProgressBar({
-  label,
-  spent,
-  budget,
-  color,
-  compact = false,
-}: BudgetProgressBarProps) {
-  const { theme, isDarkMode } = useTheme();
-
+export default function BudgetProgressBar({ label, spent, budget, color, compact = false }: BudgetProgressBarProps) {
+  const { theme } = useTheme();
   const rawProgress = budget > 0 ? spent / budget : 0;
-  const progress = Math.min(rawProgress, 1);
+  const progress = Math.min(Math.max(rawProgress, 0), 1);
   const isOverBudget = spent > budget;
   const remaining = budget - spent;
-
-  // Color logic
-  const defaultGreen = isDarkMode ? '#03DAC5' : '#4CAF50';
-  const warningColor = '#FF9800';
-  const dangerColor = theme.colors.error || (isDarkMode ? '#CF6679' : '#F44336');
-
-  let barColor = color || defaultGreen;
-  if (rawProgress >= 1) barColor = dangerColor;
-  else if (rawProgress >= 0.9) barColor = warningColor;
-
-  const trackColor = isDarkMode ? '#2a2a2a' : '#f0f0f0';
+  const barColor = rawProgress >= 1
+    ? theme.colors.danger
+    : rawProgress >= 0.85
+      ? theme.colors.warning
+      : color || theme.colors.success;
 
   if (compact) {
     return (
-      <View style={styles.compactContainer}>
+      <View
+        style={styles.compactContainer}
+        accessible
+        accessibilityLabel={`${label}. ${formatCurrency(spent)} spent of ${formatCurrency(budget)}`}
+      >
         <View style={styles.compactHeader}>
-          <Text style={[styles.compactLabel, { color: theme.colors.text }]} numberOfLines={1}>
-            {label}
-          </Text>
-          <Text style={[styles.compactAmount, { color: isOverBudget ? dangerColor : theme.colors.placeholder }]}>
-            {formatCurrency(spent)} / {formatCurrency(budget)}
+          <Text style={[styles.compactLabel, { color: theme.colors.text }]} numberOfLines={1}>{label}</Text>
+          <Text style={[styles.compactAmount, { color: isOverBudget ? theme.colors.danger : theme.colors.textSecondary }]}>
+            {formatCurrency(spent)} <Text style={{ color: theme.colors.placeholder }}>/ {formatCurrency(budget)}</Text>
           </Text>
         </View>
-        <View style={[styles.progressTrack, styles.compactTrack, { backgroundColor: trackColor }]}>
-          <View
-            style={[
-              styles.progressFill,
-              styles.compactTrack,
-              { width: `${progress * 100}%`, backgroundColor: barColor },
-            ]}
-          />
+        <View style={[styles.progressTrack, styles.compactTrack, { backgroundColor: theme.colors.surfaceVariant }]}>
+          <View style={[styles.progressFill, { width: `${progress * 100}%`, backgroundColor: barColor }]} />
         </View>
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      accessible
+      accessibilityLabel={`${label || 'Budget'}. ${Math.round(rawProgress * 100)} percent used. ${formatCurrency(Math.abs(remaining))} ${isOverBudget ? 'over budget' : 'remaining'}`}
+    >
       <View style={styles.header}>
-        <Text style={[styles.label, { color: theme.colors.text }]} numberOfLines={1}>
-          {label}
-        </Text>
-        <Text style={[styles.percentage, { color: barColor }]}>
-          {Math.round(progress * 100)}%
-        </Text>
+        <Text style={[styles.label, { color: theme.colors.text }]} numberOfLines={1}>{label}</Text>
+        <View style={[styles.percentBadge, { backgroundColor: isOverBudget ? theme.colors.dangerSoft : theme.colors.surfaceVariant }]}>
+          <Text style={[styles.percentage, { color: barColor }]}>{Math.round(rawProgress * 100)}%</Text>
+        </View>
       </View>
-
-      <View style={[styles.progressTrack, { backgroundColor: trackColor }]}>
-        <View
-          style={[
-            styles.progressFill,
-            { width: `${progress * 100}%`, backgroundColor: barColor },
-          ]}
-        />
+      <View style={[styles.progressTrack, { backgroundColor: theme.colors.surfaceVariant }]}>
+        <View style={[styles.progressFill, { width: `${progress * 100}%`, backgroundColor: barColor }]} />
       </View>
-
       <View style={styles.footer}>
-        <Text style={[styles.spent, { color: theme.colors.placeholder }]}>
-          Spent: <Text style={{ color: isOverBudget ? dangerColor : theme.colors.text, fontWeight: '600' }}>
-            {formatCurrency(spent)}
-          </Text>
+        <Text style={[styles.spent, { color: theme.colors.textSecondary }]}>
+          {formatCurrency(spent)} spent
         </Text>
-        <Text style={[styles.remaining, { color: isOverBudget ? dangerColor : defaultGreen }]}>
-          {isOverBudget
-            ? `⚠️ Over budget by ${formatCurrency(Math.abs(remaining))}`
-            : `${formatCurrency(remaining)} left`}
+        <Text style={[styles.remaining, { color: isOverBudget ? theme.colors.danger : theme.colors.textSecondary }]}>
+          {isOverBudget ? `${formatCurrency(Math.abs(remaining))} over` : `${formatCurrency(remaining)} left`}
         </Text>
       </View>
     </View>
@@ -99,26 +73,35 @@ export default function BudgetProgressBar({
 
 const styles = StyleSheet.create({
   container: {
-    marginBottom: 16,
+    marginBottom: 4,
   },
   header: {
+    minHeight: 26,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 9,
+    gap: 8,
   },
   label: {
-    fontSize: 15,
+    fontSize: 14,
+    lineHeight: 19,
     fontWeight: '600',
     flex: 1,
   },
+  percentBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 9,
+  },
   percentage: {
-    fontSize: 14,
-    fontWeight: '700',
-    marginLeft: 8,
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   progressTrack: {
-    height: 10,
+    height: 9,
     borderRadius: 5,
     overflow: 'hidden',
   },
@@ -130,36 +113,43 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 6,
+    marginTop: 8,
+    gap: 10,
   },
   spent: {
-    fontSize: 13,
+    fontSize: 12,
+    lineHeight: 17,
   },
   remaining: {
-    fontSize: 13,
+    fontSize: 12,
+    lineHeight: 17,
     fontWeight: '600',
+    textAlign: 'right',
   },
-  // Compact styles
   compactContainer: {
-    marginBottom: 10,
+    marginBottom: 2,
   },
   compactHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 9,
+    gap: 10,
   },
   compactLabel: {
     fontSize: 13,
-    fontWeight: '500',
+    lineHeight: 18,
+    fontWeight: '600',
     flex: 1,
   },
   compactAmount: {
-    fontSize: 12,
-    marginLeft: 8,
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   compactTrack: {
-    height: 6,
-    borderRadius: 3,
+    height: 7,
+    borderRadius: 4,
   },
 });

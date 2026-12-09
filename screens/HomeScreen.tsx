@@ -1,11 +1,17 @@
-import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, TouchableOpacity, Text, Platform, FlatList, ActivityIndicator } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { StackNavigationProp } from '@react-navigation/stack';
-import { RootStackParamList } from '../App';
-
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Header from '../components/Header';
+import BottomNav from '../components/BottomNav';
 import DateSelector from '../components/DateSelector';
 import TimeRangeSelector from '../components/TimeRangeSelector';
 import BudgetSummary from '../components/BudgetSummary';
@@ -14,32 +20,47 @@ import AddTransactionSheet from '../components/AddTransactionSheet';
 import SpeechToTextSheet from '../components/SpeechToTextSheet';
 import SyncStatusIndicator from '../components/SyncStatusIndicator';
 import TransactionSyncBadge from '../components/TransactionSyncBadge';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import CategoryIcon from '../components/CategoryIcon';
+import BudgetProgressBar from '../components/BudgetProgressBar';
+import { AppButton } from '../components/ui';
 import { useCombinedSummary } from '../hooks/useCombinedTransactions';
 import { useDate } from '../contexts/DateContext';
 import { useSearch } from '../contexts/SearchContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { getQueryTimeFormat, getProRataBudget } from '../lib/date-utils';
-import { formatTransactionDate } from '../lib/date-utils';
+import { useSync } from '../contexts/SyncContext';
+import { formatTransactionDate, getProRataBudget, getQueryTimeFormat } from '../lib/date-utils';
 import { formatTransactionAmount } from '../lib/formatters';
-import CategoryIcon from '../components/CategoryIcon';
-import BudgetProgressBar from '../components/BudgetProgressBar';
 import { useLocalBudgets } from '../hooks/useBudgets';
 import type { TransactionWithCategory } from '../hooks/useTransactions';
 
-type NavigationProp = StackNavigationProp<RootStackParamList>;
+type CategoryGroup = {
+  category: TransactionWithCategory['category'];
+  transactions: TransactionWithCategory[];
+};
 
 export default function HomeScreen() {
-  const navigation = useNavigation<NavigationProp>();
-  const { theme, isDarkMode } = useTheme(); // Get isDarkMode from context
+  const { theme } = useTheme();
   const { searchTarget, clearSearchTarget } = useSearch();
+  const { triggerSync, syncing } = useSync();
   const insets = useSafeAreaInsets();
-
   const [addTransactionVisible, setAddTransactionVisible] = useState(false);
   const [transactionType, setTransactionType] = useState<'expense' | 'income'>('expense');
   const [selectedTransaction, setSelectedTransaction] = useState<TransactionWithCategory | null>(null);
   const [speechSheetVisible, setSpeechSheetVisible] = useState(false);
   const [expandedCategories, setExpandedCategories] = useState<string[]>([]);
+
+  const { timeRange, startDate, endDate } = useDate();
+  const startDateStr = getQueryTimeFormat(startDate);
+  const endDateStr = getQueryTimeFormat(endDate);
+  const { data: summary, isLoading, isError } = useCombinedSummary(timeRange, startDateStr, endDateStr);
+  const currentMonth = startDate.getMonth() + 1;
+  const currentYear = startDate.getFullYear();
+  const { data: budgets } = useLocalBudgets(currentMonth, currentYear);
+  const { data: monthlySummary } = useCombinedSummary(
+    'month',
+    getQueryTimeFormat(new Date(currentYear, currentMonth - 1, 1)),
+    getQueryTimeFormat(new Date(currentYear, currentMonth, 0))
+  );
 
   const showAddTransaction = (type: 'expense' | 'income') => {
     setTransactionType(type);
@@ -53,213 +74,143 @@ export default function HomeScreen() {
     setAddTransactionVisible(true);
   };
 
-  // Transaction summary data - combines server + pending local transactions
-  const { timeRange, startDate, endDate } = useDate();
-  const startDateStr = getQueryTimeFormat(startDate);
-  const endDateStr = getQueryTimeFormat(endDate);
-  const { data: summary, isLoading, isError, error } = useCombinedSummary(
-    timeRange,
-    startDateStr,
-    endDateStr
-  );
-  
-  const currentMonth = startDate.getMonth() + 1;
-  const currentYear = startDate.getFullYear();
-  const { data: budgets } = useLocalBudgets(currentMonth, currentYear);
-
-  const monthStartStr = getQueryTimeFormat(new Date(currentYear, currentMonth - 1, 1));
-  const monthEndStr = getQueryTimeFormat(new Date(currentYear, currentMonth, 0));
-  const { data: monthlySummary } = useCombinedSummary('month', monthStartStr, monthEndStr);
-
-  // Handle search target from Header search
   useEffect(() => {
-    if (searchTarget && summary && summary.transactions) {
-      const categoryIdStr = searchTarget.categoryId.toString();
-      
-      // Expand the category containing the searched transaction
-      setExpandedCategories(prev => {
-        if (!prev.includes(categoryIdStr)) {
-          return [...prev, categoryIdStr];
-        }
-        return prev;
-      });
-      
-      // Clear the search target after handling it
-      setTimeout(() => {
-        clearSearchTarget();
-      }, 500);
+    if (searchTarget && summary?.transactions) {
+      const categoryId = searchTarget.categoryId.toString();
+      setExpandedCategories((previous) => previous.includes(categoryId) ? previous : [...previous, categoryId]);
+      const timeout = setTimeout(clearSearchTarget, 1200);
+      return () => clearTimeout(timeout);
     }
   }, [searchTarget, summary, clearSearchTarget]);
 
-  // Header for FlatList
+  const groupedTransactions = useMemo<CategoryGroup[]>(() => {
+    if (!summary?.transactions) return [];
+    const groups: Record<string, CategoryGroup> = {};
+    summary.transactions.forEach((transaction) => {
+      if (!transaction.category) return;
+      const categoryId = transaction.category.id.toString();
+      if (!groups[categoryId]) groups[categoryId] = { category: transaction.category, transactions: [] };
+      groups[categoryId].transactions.push(transaction);
+    });
+    const result = Object.values(groups);
+    result.forEach((group) => group.transactions.sort((a, b) => Number(b.amount) - Number(a.amount)));
+    result.sort((a, b) => {
+      const totalA = a.transactions.reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+      const totalB = b.transactions.reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+      return totalB - totalA;
+    });
+    return result;
+  }, [summary]);
+
   const renderListHeader = () => (
     <>
-      <DateSelector />
       <TimeRangeSelector />
+      <DateSelector />
       <BudgetSummary />
       <DashboardBudgets />
-      <View style={styles.syncStatusContainer}>
-        <Text style={[styles.heading, { color: theme.colors.text, flex: 1 }]}>Transactions</Text>
-        <SyncStatusIndicator />
+      <View style={styles.activityHeader}>
+        <View style={styles.activityCopy}>
+          <Text style={[styles.activityTitle, { color: theme.colors.text }]}>Activity</Text>
+          <Text style={[styles.activitySubtitle, { color: theme.colors.textSecondary }]}>
+            {summary?.transactions?.length || 0} transaction{summary?.transactions?.length === 1 ? '' : 's'}, grouped by category
+          </Text>
+        </View>
+        <SyncStatusIndicator onPress={triggerSync} />
       </View>
     </>
   );
 
-  // Group transactions by category id
-  const groupedTransactions = React.useMemo(() => {
-    if (!summary || !summary.transactions) return [];
-    const groups: { [key: string]: { category: TransactionWithCategory['category'], transactions: TransactionWithCategory[] } } = {};
-    summary.transactions.forEach((tx) => {
-      if (!tx.category) return;
-      const catId = tx.category.id.toString(); // Ensure string key
-      if (!groups[catId]) {
-        groups[catId] = { category: tx.category, transactions: [] };
-      }
-      groups[catId].transactions.push(tx);
-    });
-
-    const result = Object.values(groups);
-
-    // Sort transactions within each category by amount (high to low)
-    result.forEach(group => {
-      group.transactions.sort((a, b) => Number(b.amount) - Number(a.amount));
-    });
-
-    // Sort categories by total amount (high to low)
-    result.sort((a, b) => {
-      const sumA = a.transactions.reduce((sum, tx) => sum + Number(tx.amount), 0);
-      const sumB = b.transactions.reduce((sum, tx) => sum + Number(tx.amount), 0);
-      return sumB - sumA;
-    });
-
-    return result;
-  }, [summary]);
-
-  // Choose card background color based on theme
-  const cardBackgroundColor = isDarkMode ? '#1e1e1e' : (theme.colors.surface || '#fff');
-
-  // Render a group summary row
-  const renderCategoryGroup = ({ item }: { item: { category: TransactionWithCategory['category'], transactions: TransactionWithCategory[] } }) => {
-    const catIdStr = item.category.id.toString();
-    const isExpanded = expandedCategories.includes(catIdStr);
-    const total = item.transactions.reduce((sum, tx) => {
-      const amt = Number(tx.amount);
-      return sum + (!isNaN(amt) ? amt : 0);
-    }, 0);
-    const handleToggleExpand = () => {
-      setExpandedCategories((prev) =>
-        prev.includes(catIdStr)
-          ? prev.filter((id) => id !== catIdStr)
-          : [...prev, catIdStr]
-      );
-    };
-
-    const categoryBudget = budgets?.find((b) => b.categoryId === item.category.id);
-    
-    let categoryMonthlySpend = 0;
-    if (monthlySummary?.categoryData) {
-      const catData = monthlySummary.categoryData.find((c) => c.id === item.category.id);
-      if (catData) categoryMonthlySpend = catData.amount;
-    }
-
-    const proRataCategoryBudgetAmount = categoryBudget 
-      ? getProRataBudget(categoryBudget.amount, timeRange, startDate, categoryMonthlySpend, total) 
+  const renderCategoryGroup = ({ item }: { item: CategoryGroup }) => {
+    const categoryId = item.category.id.toString();
+    const isExpanded = expandedCategories.includes(categoryId);
+    const total = item.transactions.reduce((sum, transaction) => sum + (Number(transaction.amount) || 0), 0);
+    const categoryBudget = budgets?.find((budget) => budget.categoryId === item.category.id);
+    const categoryMonthlySpend = monthlySummary?.categoryData?.find((category) => category.id === item.category.id)?.amount || 0;
+    const proRataBudget = categoryBudget
+      ? getProRataBudget(categoryBudget.amount, timeRange, startDate, categoryMonthlySpend, total)
       : null;
-    const isOverBudget = proRataCategoryBudgetAmount !== null && total > proRataCategoryBudgetAmount;
+    const isOverBudget = proRataBudget !== null && total > proRataBudget;
+    const isIncome = item.category.type === 'income';
 
     return (
-      <View>
-        <TouchableOpacity
-          style={[styles.transactionCard, { backgroundColor: cardBackgroundColor, flexDirection: 'row', alignItems: 'center' }]}
-          onPress={handleToggleExpand}
+      <View style={[styles.groupCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: isExpanded }}
+          accessibilityLabel={`${item.category.name}, ${formatTransactionAmount(total, item.category.type)}`}
+          style={({ pressed }) => [styles.categoryRow, pressed && styles.rowPressed]}
+          onPress={() => setExpandedCategories((previous) =>
+            previous.includes(categoryId) ? previous.filter((id) => id !== categoryId) : [...previous, categoryId]
+          )}
         >
-          <CategoryIcon
-            name={item.category.icon}
-            color={item.category.color}
-            size={20}
-            style={styles.categoryIcon}
-          />
-          <View style={{ flex: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Text style={[styles.categoryName, { color: theme.colors.text }]} numberOfLines={1}>
-                {item.category.name}
-              </Text>
-              {isOverBudget && (
-                <MaterialCommunityIcons name="alert" size={16} color="#F44336" style={{ marginLeft: 6 }} />
-              )}
+          <CategoryIcon name={item.category.icon} color={item.category.color} size={21} />
+          <View style={styles.categoryCopy}>
+            <View style={styles.categoryNameRow}>
+              <Text style={[styles.categoryName, { color: theme.colors.text }]} numberOfLines={1}>{item.category.name}</Text>
+              {isOverBudget && <MaterialCommunityIcons name="alert-circle" size={15} color={theme.colors.danger} />}
             </View>
-            <Text style={{ color: theme.colors.placeholder, fontSize: 12 }}>{item.transactions.length} transaction{item.transactions.length > 1 ? 's' : ''}</Text>
+            <Text style={[styles.categoryMeta, { color: theme.colors.textSecondary }]}>
+              {item.transactions.length} transaction{item.transactions.length === 1 ? '' : 's'}
+            </Text>
           </View>
-          <Text
-            style={[
-              styles.amount,
-              item.category.type === 'income' ? styles.incomeText : styles.expenseText,
-              { color: item.category.type === 'income' ? '#4CAF50' : '#F44336' }
-            ]}
-          >
+          <Text style={[styles.categoryAmount, { color: isIncome ? theme.colors.success : theme.colors.text }]}>
             {formatTransactionAmount(total, item.category.type)}
           </Text>
-          <MaterialCommunityIcons name={isExpanded ? 'chevron-up' : 'chevron-down'} size={24} color={theme.colors.placeholder} style={{ marginLeft: 8 }} />
-        </TouchableOpacity>
+          <View style={[styles.expandIcon, { backgroundColor: isExpanded ? theme.colors.primaryContainer : theme.colors.surfaceVariant }]}>
+            <MaterialCommunityIcons
+              name={isExpanded ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={isExpanded ? theme.colors.primary : theme.colors.placeholder}
+            />
+          </View>
+        </Pressable>
+
         {isExpanded && (
-          <View style={{ marginLeft: 24, marginTop: 4, marginBottom: 8 }}>
-            {proRataCategoryBudgetAmount !== null && (
-              <View style={{ marginBottom: 12, marginRight: 16 }}>
-                 <BudgetProgressBar
-                   label={`${item.category.name} Budget`}
-                   spent={total}
-                   budget={proRataCategoryBudgetAmount}
-                   color={item.category.color}
-                   compact={true}
-                 />
+          <View style={[styles.expandedContent, { backgroundColor: theme.colors.surfaceVariant }]}>
+            {proRataBudget !== null && (
+              <View style={[styles.categoryBudget, { backgroundColor: theme.colors.surface }]}>
+                <BudgetProgressBar
+                  label={`${item.category.name} budget`}
+                  spent={total}
+                  budget={proRataBudget}
+                  color={item.category.color}
+                  compact
+                />
               </View>
             )}
-            {item.transactions.map((tx) => {
-              const isSearchedTransaction = searchTarget && searchTarget.transactionId === tx.id;
+            {item.transactions.map((transaction, index) => {
+              const isSearched = searchTarget?.transactionId === transaction.id;
               return (
-                <TouchableOpacity
-                  key={tx.id}
-                  style={[
-                    styles.transactionCard, 
-                    { 
-                      backgroundColor: isSearchedTransaction 
-                        ? (isDarkMode ? '#2a4a2a' : '#e8f5e8') 
-                        : cardBackgroundColor, 
-                      marginHorizontal: 0, 
-                      marginBottom: 8, 
-                      padding: 10,
-                      borderWidth: isSearchedTransaction ? 2 : 0,
-                      borderColor: isSearchedTransaction ? '#4CAF50' : 'transparent',
-                    }
+                <Pressable
+                  key={`${transaction.id}-${(transaction as any)._localId || 'server'}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit ${transaction.description || item.category.name}`}
+                  style={({ pressed }) => [
+                    styles.transactionRow,
+                    index < item.transactions.length - 1 && { borderBottomColor: theme.colors.border, borderBottomWidth: 1 },
+                    isSearched && { backgroundColor: theme.colors.primaryContainer, borderColor: theme.colors.primary, borderWidth: 1, borderRadius: 13 },
+                    pressed && styles.rowPressed,
                   ]}
-                  onPress={() => showEditTransaction(tx)}
+                  onPress={() => showEditTransaction(transaction)}
                 >
-                  <View style={styles.transactionDetails}>
-                    <View style={styles.transactionHeader}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                        <Text style={[styles.description, { color: theme.colors.text, flex: 1 }]}>
-                          {tx.description || tx.category.name}
-                        </Text>
-                        {(tx as any)._syncStatus && (
-                          <TransactionSyncBadge syncStatus={(tx as any)._syncStatus} size={14} />
-                        )}
-                      </View>
-                      <Text style={[
-                        styles.amount,
-                        tx.category.type === 'income' ? styles.incomeText : styles.expenseText,
-                        { color: tx.category.type === 'income' ? '#4CAF50' : '#F44336', fontSize: 15 }
-                      ]}>
-                        {formatTransactionAmount(tx.amount, tx.category.type)}
+                  <View style={[styles.transactionDot, { backgroundColor: item.category.color }]} />
+                  <View style={styles.transactionCopy}>
+                    <View style={styles.transactionDescriptionRow}>
+                      <Text style={[styles.transactionDescription, { color: theme.colors.text }]} numberOfLines={1}>
+                        {transaction.description || item.category.name}
                       </Text>
-                    </View>
-                    <View style={styles.transactionFooter}>
-                      <Text style={[styles.date, { color: theme.colors.placeholder }]}>{formatTransactionDate(tx.date)}</Text>
-                      {isSearchedTransaction && (
-                        <Text style={[styles.searchHighlight, { color: '#4CAF50' }]}>• Found</Text>
+                      {(transaction as any)._syncStatus && (
+                        <TransactionSyncBadge syncStatus={(transaction as any)._syncStatus} size={14} />
                       )}
                     </View>
+                    <Text style={[styles.transactionDate, { color: theme.colors.textSecondary }]}>
+                      {formatTransactionDate(transaction.date)}{isSearched ? ' · Search match' : ''}
+                    </Text>
                   </View>
-                </TouchableOpacity>
+                  <Text style={[styles.transactionAmount, { color: transaction.category.type === 'income' ? theme.colors.success : theme.colors.text }]}>
+                    {formatTransactionAmount(transaction.amount, transaction.category.type)}
+                  </Text>
+                </Pressable>
               );
             })}
           </View>
@@ -268,297 +219,373 @@ export default function HomeScreen() {
     );
   };
 
-  // Loading state
-  if (isLoading) {
-    return (
-      <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]}>
-        <Header />
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={theme.colors.primary} />
-          <Text style={[styles.loadingText, { color: theme.colors.text }]}>Loading transactions...</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
+  const quickActions = (
+    <View style={[styles.quickActions, { bottom: Math.max(insets.bottom, 8) + 86 }]} pointerEvents="box-none">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add transaction by voice"
+        onPress={() => setSpeechSheetVisible(true)}
+        style={({ pressed }) => [
+          styles.voiceButton,
+          { backgroundColor: theme.colors.elevated, borderColor: theme.colors.border, shadowColor: theme.colors.text },
+          pressed && styles.actionPressed,
+        ]}
+      >
+        <MaterialCommunityIcons name="microphone-outline" size={23} color={theme.colors.primary} />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add income"
+        onPress={() => showAddTransaction('income')}
+        style={({ pressed }) => [
+          styles.incomeAction,
+          { backgroundColor: theme.colors.elevated, borderColor: theme.colors.border, shadowColor: theme.colors.text },
+          pressed && styles.actionPressed,
+        ]}
+      >
+        <MaterialCommunityIcons name="arrow-down-left" size={19} color={theme.colors.success} />
+        <Text style={[styles.incomeActionText, { color: theme.colors.success }]}>Income</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add expense"
+        onPress={() => showAddTransaction('expense')}
+        style={({ pressed }) => [
+          styles.expenseAction,
+          { backgroundColor: theme.colors.primary, shadowColor: theme.colors.primary },
+          pressed && styles.actionPressed,
+        ]}
+      >
+        <MaterialCommunityIcons name="plus" size={21} color={theme.colors.onPrimary} />
+        <Text style={[styles.expenseActionText, { color: theme.colors.onPrimary }]}>Expense</Text>
+      </Pressable>
+    </View>
+  );
 
-  // Error state
-  if (isError) {
-    return (
-      <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]}>
-        <Header />
-        <View style={styles.errorContainer}>
-          <MaterialCommunityIcons name="alert-circle" size={40} color="#F44336" />
-          <Text style={[styles.errorText, { color: "#F44336" }]}>There was a problem loading your transactions.</Text>
-          <Text style={[styles.errorSubText, { color: theme.colors.placeholder }]}>Please check your connection and try again.</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  // Empty state
-  if (!summary || !summary.transactions || summary.transactions.length === 0) {
-    return (
-      <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]}>
-        <Header />
-        <View style={[styles.content, { backgroundColor: theme.colors.background}]}>
-          {renderListHeader()}
-          <View style={styles.emptyContainer}>
-            <MaterialCommunityIcons name="cash-remove" size={40} color={theme.colors.placeholder} />
-            <Text style={[styles.emptyText, { color: theme.colors.placeholder }]}>No transactions found for this period.</Text>
-          </View>
-        </View>
-        {/* FAB menu for adding transactions - Assuming these buttons are themed correctly or don't need theming */}
-        <View style={[styles.fabContainer, { bottom: insets.bottom + 20 }]}>
-          <TouchableOpacity
-            style={[styles.actionButton, { backgroundColor: '#FF9800' }]}
-            onPress={() => setSpeechSheetVisible(true)}
-          >
-            <MaterialCommunityIcons name="microphone" size={24} color="white" />
-            <Text style={styles.actionButtonText}>Speech</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.incomeButton]}
-            onPress={() => showAddTransaction('income')}
-          >
-            <MaterialCommunityIcons name="plus" size={24} color="white" />
-            <Text style={styles.actionButtonText}>Income</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.expenseButton]}
-            onPress={() => showAddTransaction('expense')}
-          >
-            <MaterialCommunityIcons name="minus" size={24} color="white" />
-            <Text style={styles.actionButtonText}>Expense</Text>
-          </TouchableOpacity>
-        </View>
-        <AddTransactionSheet
-          isVisible={addTransactionVisible}
-          transactionType={transactionType}
-          onClose={() => setAddTransactionVisible(false)}
-        />
-        <SpeechToTextSheet
-          isVisible={speechSheetVisible}
-          onClose={() => setSpeechSheetVisible(false)}
-        />
-      </SafeAreaView>
-    );
-  }
-
-  // Main list
-  return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]}> 
-      <Header />
-      <View style={[styles.content, { backgroundColor: theme.colors.background }]}> 
-        <FlatList
-          data={groupedTransactions}
-          keyExtractor={(item) => item.category.id.toString()}
-          renderItem={renderCategoryGroup}
-          ListHeaderComponent={renderListHeader}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}
-        />
-      </View>
-      {/* FAB menu for adding transactions */}
-      <View style={[styles.fabContainer, { bottom: insets.bottom + 20 }]}>
-        <TouchableOpacity
-          style={[styles.actionButton, { backgroundColor: '#FF9800' }]}
-          onPress={() => setSpeechSheetVisible(true)}
-        >
-          <MaterialCommunityIcons name="microphone" size={24} color="white" />
-          <Text style={styles.actionButtonText}>Speech</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.actionButton, styles.incomeButton]}
-          onPress={() => showAddTransaction('income')}
-        >
-          <MaterialCommunityIcons name="plus" size={24} color="white" />
-          <Text style={styles.actionButtonText}>Income</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.actionButton, styles.expenseButton]}
-          onPress={() => showAddTransaction('expense')}
-        >
-          <MaterialCommunityIcons name="minus" size={24} color="white" />
-          <Text style={styles.actionButtonText}>Expense</Text>
-        </TouchableOpacity>
-      </View>
-      {/* Add Transaction Sheet */}
+  const sheets = (
+    <>
       <AddTransactionSheet
         isVisible={addTransactionVisible}
         transactionType={transactionType}
         onClose={() => setAddTransactionVisible(false)}
         transaction={selectedTransaction}
       />
-      <SpeechToTextSheet
-        isVisible={speechSheetVisible}
-        onClose={() => setSpeechSheetVisible(false)}
+      <SpeechToTextSheet isVisible={speechSheetVisible} onClose={() => setSpeechSheetVisible(false)} />
+    </>
+  );
+
+  if (isLoading || isError) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]} edges={['top', 'bottom']}>
+        <Header />
+        <View style={styles.stateContainer}>
+          {isLoading ? (
+            <>
+              <View style={[styles.stateIcon, { backgroundColor: theme.colors.primaryContainer }]}>
+                <ActivityIndicator size="large" color={theme.colors.primary} />
+              </View>
+              <Text style={[styles.stateTitle, { color: theme.colors.text }]}>Getting your activity</Text>
+              <Text style={[styles.stateText, { color: theme.colors.textSecondary }]}>Your latest transactions and balances will appear here.</Text>
+            </>
+          ) : (
+            <>
+              <View style={[styles.stateIcon, { backgroundColor: theme.colors.dangerSoft }]}>
+                <MaterialCommunityIcons name="cloud-alert" size={35} color={theme.colors.danger} />
+              </View>
+              <Text style={[styles.stateTitle, { color: theme.colors.text }]}>We lost the connection</Text>
+              <Text style={[styles.stateText, { color: theme.colors.textSecondary }]}>Check your connection, then sync again. Your locally saved transactions are safe.</Text>
+              <AppButton label="Try syncing again" icon="refresh" onPress={triggerSync} style={styles.retryButton} />
+            </>
+          )}
+        </View>
+        <BottomNav />
+        {sheets}
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]} edges={['top', 'bottom']}>
+      <Header />
+      <FlatList
+        data={groupedTransactions}
+        keyExtractor={(item) => item.category.id.toString()}
+        renderItem={renderCategoryGroup}
+        ListHeaderComponent={renderListHeader}
+        ListEmptyComponent={
+          <View style={[styles.emptyCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            <View style={[styles.emptyIcon, { backgroundColor: theme.colors.primaryContainer }]}>
+              <MaterialCommunityIcons name="note-plus-outline" size={31} color={theme.colors.primary} />
+            </View>
+            <Text style={[styles.emptyTitle, { color: theme.colors.text }]}>A fresh start</Text>
+            <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>No activity in this period yet. Add a transaction or try a different date.</Text>
+            <AppButton label="Add a transaction" icon="plus" compact onPress={() => showAddTransaction('expense')} style={styles.emptyButton} />
+          </View>
+        }
+        refreshControl={
+          <RefreshControl refreshing={syncing} onRefresh={triggerSync} tintColor={theme.colors.primary} colors={[theme.colors.primary]} />
+        }
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.listContent}
+        keyboardShouldPersistTaps="handled"
       />
+      {quickActions}
+      <BottomNav />
+      {sheets}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { // Base container style, background color will be overridden by theme
+  container: {
     flex: 1,
-  },
-  content: { // Base content style, background color will be overridden by theme
-    flex: 1,
-    ...(Platform.OS === 'web' ? { height: '100%', overflow: 'hidden' } : {}),
-  },
-  fabContainer: { // FAB buttons might need specific theme adjustments if their current colors clash
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'center', // Center all buttons as a group
-    alignItems: 'center',
-    width: '100%', // Take full width for proper centering
-    paddingHorizontal: 0,
-  },
-  actionButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10, // smaller padding
-    paddingVertical: 7,   // smaller padding
-    borderRadius: 20,     // smaller radius
-    marginLeft: 0,
-    marginRight: 8,         // smaller gap
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 2.84,
-    elevation: 3,
-    minWidth: 80,           // ensure all buttons have a minimum width
-  },
-  incomeButton: {
-    backgroundColor: '#4CAF50',
-  },
-  expenseButton: {
-    backgroundColor: '#F44336',
-  },
-  actionButtonText: {
-    color: 'white',
-    fontWeight: '500',
-    fontSize: 13,           // smaller font
-    marginLeft: 4,         // smaller gap
-  },
-  heading: {
-    fontSize: 18,
-    fontWeight: '600',
-    marginBottom: 8,
-    paddingHorizontal: 16,
-  },
-  syncStatusContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-    paddingHorizontal: 16,
-  },
-  categoryHeader: {
-    marginTop: 16,
-    marginBottom: 8,
-    marginLeft: 16,
-  },
-  transactionCard: { // Background color will be overridden by theme
-    // backgroundColor: 'white', // Theme controlled
-    borderRadius: 8,
-    padding: 16,
-    marginHorizontal: 16,
-    marginBottom: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  categoryIcon: {
-    marginRight: 12,
-  },
-  transactionDetails: {
-    flex: 1,
-  },
-  transactionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  categoryName: { // Text color will be overridden by theme
-    fontSize: 16,
-    fontWeight: '500',
-    // color: '#333', // Theme controlled
-  },
-  amount: { // Text color will be overridden by theme for income/expense
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  incomeText: { // Specific color, might need theme adjustment if it clashes
-    color: '#4CAF50',
-  },
-  expenseText: { // Specific color, might need theme adjustment if it clashes
-    color: '#F44336',
-  },
-  transactionFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  description: { // Text color will be overridden by theme
-    fontSize: 14,
-    // color: '#666', // Theme controlled
-  },
-  date: { // Text color will be overridden by theme
-    fontSize: 14,
-    // color: '#999', // Theme controlled
-  },
-  searchHighlight: {
-    fontSize: 12,
-    fontWeight: '600',
-    marginLeft: 8,
-  },
-  loadingContainer: { // Background color will be overridden by theme
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: { // Text color will be overridden by theme
-    marginTop: 8,
-    fontSize: 16,
-    // color: '#666', // Theme controlled
-  },
-  errorContainer: { // Background color will be overridden by theme
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-  },
-  errorText: { // Text color will be overridden by theme
-    fontSize: 18,
-    fontWeight: '500',
-    // color: '#F44336', // Theme controlled
-  },
-  errorSubText: { // Text color will be overridden by theme
-    fontSize: 14,
-    // color: '#666', // Theme controlled
-    textAlign: 'center',
-    marginTop: 4,
-  },
-  emptyContainer: { // Background color will be overridden by theme
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-  },
-  emptyText: { // Text color will be overridden by theme
-    fontSize: 16,
-    // color: '#9E9E9E', // Theme controlled
-    textAlign: 'center',
-    marginTop: 8,
   },
   listContent: {
-    paddingBottom: 100,
+    paddingBottom: 172,
+  },
+  activityHeader: {
+    marginHorizontal: 20,
+    marginBottom: 13,
+    marginTop: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  activityCopy: {
+    flex: 1,
+  },
+  activityTitle: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+  },
+  activitySubtitle: {
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 2,
+  },
+  groupCard: {
+    marginHorizontal: 20,
+    marginBottom: 10,
+    borderRadius: 21,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  categoryRow: {
+    minHeight: 73,
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 13,
+  },
+  categoryCopy: {
+    flex: 1,
+    marginLeft: 12,
+    marginRight: 8,
+  },
+  categoryNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  categoryName: {
+    flexShrink: 1,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
+    letterSpacing: -0.15,
+  },
+  categoryMeta: {
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 3,
+  },
+  categoryAmount: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    marginRight: 8,
+  },
+  expandIcon: {
+    width: 27,
+    height: 27,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expandedContent: {
+    marginHorizontal: 9,
+    marginBottom: 9,
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  categoryBudget: {
+    borderRadius: 13,
+    padding: 12,
+    marginVertical: 7,
+  },
+  transactionRow: {
+    minHeight: 63,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 5,
+  },
+  transactionDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    marginHorizontal: 6,
+  },
+  transactionCopy: {
+    flex: 1,
+    marginRight: 8,
+  },
+  transactionDescriptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  transactionDescription: {
+    flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  transactionDate: {
+    fontSize: 10,
+    lineHeight: 14,
+    marginTop: 3,
+  },
+  transactionAmount: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  rowPressed: {
+    opacity: 0.62,
+  },
+  quickActions: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    flexDirection: 'row',
+    gap: 9,
+    zIndex: 30,
+  },
+  voiceButton: {
+    width: 54,
+    height: 54,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+    elevation: 7,
+  },
+  incomeAction: {
+    flex: 0.9,
+    height: 54,
+    borderRadius: 19,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
+    elevation: 7,
+  },
+  incomeActionText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  expenseAction: {
+    flex: 1.1,
+    height: 54,
+    borderRadius: 19,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.2,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  expenseActionText: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  actionPressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.98 }],
+  },
+  stateContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 38,
+    paddingBottom: 40,
+  },
+  stateIcon: {
+    width: 76,
+    height: 76,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 22,
+  },
+  stateTitle: {
+    fontSize: 23,
+    lineHeight: 30,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    textAlign: 'center',
+  },
+  stateText: {
+    fontSize: 14,
+    lineHeight: 21,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  retryButton: {
+    marginTop: 24,
+  },
+  emptyCard: {
+    marginHorizontal: 20,
+    marginTop: 4,
+    borderRadius: 23,
+    borderWidth: 1,
+    padding: 25,
+    alignItems: 'center',
+  },
+  emptyIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  emptyText: {
+    fontSize: 13,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginTop: 7,
+  },
+  emptyButton: {
+    marginTop: 18,
   },
 });

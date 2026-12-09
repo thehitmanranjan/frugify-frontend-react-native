@@ -1,31 +1,28 @@
 import React, { useState } from 'react';
-import { useNavigation } from '@react-navigation/native';
-import { useTheme } from '../contexts/ThemeContext';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  KeyboardAvoidingView,
-  ScrollView,
-  Platform,
-} from 'react-native';
-import { apiRequest } from '../lib/apiClient';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import AuthLayout from '../components/AuthLayout';
+import { AppButton, ErrorBanner, FormInput } from '../components/ui';
+import { apiRequest } from '../lib/apiClient';
+import { useTheme } from '../contexts/ThemeContext';
 
-const SignupScreen: React.FC<{ 
-  onSignupSuccess: () => void; 
+interface SignupScreenProps {
+  onSignupSuccess: () => void;
   onBackToLogin?: () => void;
   verifiedEmail?: string;
   emailToken?: string;
-}> = ({ onSignupSuccess, onBackToLogin, verifiedEmail = '', emailToken = '' }) => {
-  const navigation = useNavigation();
+}
+
+export default function SignupScreen({
+  onSignupSuccess,
+  onBackToLogin,
+  verifiedEmail = '',
+  emailToken = '',
+}: SignupScreenProps) {
   const { theme } = useTheme();
   const [name, setName] = useState('');
   const [email, setEmail] = useState(verifiedEmail);
-  const [phone_number, setPhoneNumber] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -36,230 +33,164 @@ const SignupScreen: React.FC<{
 
   const handleSignup = async () => {
     if (!name.trim() || !email.trim() || !username.trim() || !password.trim() || !confirmPassword.trim()) {
-      setError('All required fields must be filled.');
+      setError('Complete all required fields to create your account.');
       return;
     }
-    // Basic email validation
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-      setError('Please enter a valid email address.');
+      setError('Enter a valid email address.');
       return;
     }
-    // Basic phone validation (10-15 digits) - only if phone number is provided
-    if (phone_number.trim() && !/^\d{10,15}$/.test(phone_number)) {
-      setError('Please enter a valid phone number (10-15 digits).');
+    if (phoneNumber.trim() && !/^\d{10,15}$/.test(phoneNumber)) {
+      setError('Enter a valid phone number with 10 to 15 digits.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Your password must be at least 6 characters long.');
       return;
     }
     if (password !== confirmPassword) {
-      setError('Passwords do not match.');
+      setError('Passwords do not match. Please check both fields.');
       return;
     }
+
     setLoading(true);
     setError('');
     try {
-      const signupData: any = { name, email, phone_number, username, password };
-      if (emailToken) {
-        signupData.email_token = emailToken;
-      }
+      const signupData: any = { name, email, phone_number: phoneNumber, username, password };
+      if (emailToken) signupData.email_token = emailToken;
       await apiRequest('POST', '/api/user/signup', signupData);
-      Alert.alert('Success', 'Signup successful! Please login.');
+      Alert.alert('Account created', 'Your Frugify space is ready. Sign in to continue.');
       onSignupSuccess();
-    } catch (error: any) {
-      setError(error?.message || 'An error occurred during signup.');
+    } catch (requestError: any) {
+      setError(requestError?.message || 'Unable to create your account. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView 
-      style={[styles.container, { backgroundColor: theme.colors.background }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 60 : 0}
+    <AuthLayout
+      title={'Make money\nfeel simple.'}
+      subtitle="A few details and your personal finance space is ready. Your verified email is already locked in."
+      eyebrow="YOUR FRUGIFY PROFILE"
+      onBack={onBackToLogin}
     >
-      <ScrollView 
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <TouchableOpacity
-          style={{ position: 'absolute', top: 40, left: 20, zIndex: 10, padding: 8 }}
-          onPress={() => {
-            if (onBackToLogin) {
-              onBackToLogin();
-            } else {
-              // If using setShowSignup in App.tsx, emit a custom event
-              const event = new CustomEvent('frugify:backToLogin');
-              window.dispatchEvent(event);
-            }
-          }}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <MaterialCommunityIcons name="arrow-left" size={28} color={theme.colors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.title, { color: theme.colors.text }]}>Sign Up</Text>
-        {error ? (
-          <View style={[styles.errorContainer, { backgroundColor: theme.colors.surface }]}>
-            <Text style={[styles.errorText, { color: '#F44336' }]}>{error}</Text>
-          </View>
-        ) : null}
-      <View style={{ width: '100%' }}>
-        <Text style={[styles.label, { color: theme.colors.text }]}>Name <Text style={{ color: 'red' }}>*</Text></Text>
-        <TextInput
-          style={[styles.input, { backgroundColor: theme.colors.surface, color: theme.colors.text, borderColor: theme.colors.placeholder }]}
-          placeholder="Name"
-          value={name}
-          onChangeText={setName}
-          autoCapitalize="words"
-          placeholderTextColor={theme.colors.placeholder}
-        />
-        <Text style={[styles.label, { color: theme.colors.text }]}>Email <Text style={{ color: 'red' }}>*</Text> {verifiedEmail && <Text style={{ color: 'green' }}>✓ Verified</Text>}</Text>
-        <TextInput
-          style={[styles.input, { backgroundColor: theme.colors.surface, color: theme.colors.text, borderColor: theme.colors.placeholder }]}
-          placeholder="Email"
-          value={email}
-          onChangeText={setEmail}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          placeholderTextColor={theme.colors.placeholder}
-          editable={!verifiedEmail}
-        />
-        <Text style={[styles.label, { color: theme.colors.text }]}>Phone Number</Text>
-        <TextInput
-          style={[styles.input, { backgroundColor: theme.colors.surface, color: theme.colors.text, borderColor: theme.colors.placeholder }]}
-          placeholder="Phone Number (For Indian Users)"
-          value={phone_number}
-          onChangeText={setPhoneNumber}
-          autoCapitalize="none"
-          keyboardType="phone-pad"
-          placeholderTextColor={theme.colors.placeholder}
-        />
-        <Text style={[styles.label, { color: theme.colors.text }]}>Username <Text style={{ color: 'red' }}>*</Text></Text>
-        <TextInput
-          style={[styles.input, { backgroundColor: theme.colors.surface, color: theme.colors.text, borderColor: theme.colors.placeholder }]}
-          placeholder="Username"
-          value={username}
-          onChangeText={setUsername}
-          autoCapitalize="none"
-          placeholderTextColor={theme.colors.placeholder}
-        />
+      <View style={styles.formIntro}>
+        <Text style={[styles.formTitle, { color: theme.colors.text }]}>Tell us about you</Text>
+        <Text style={[styles.formSubtitle, { color: theme.colors.textSecondary }]}>Fields marked with * are required</Text>
       </View>
-      <View style={{ width: '100%', marginBottom: 15 }}>
-        <Text style={[styles.label, { color: theme.colors.text }]}>Password <Text style={{ color: 'red' }}>*</Text></Text>
-        <View style={{ position: 'relative' }}>
-          <TextInput
-            style={[styles.input, { marginBottom: 0, backgroundColor: theme.colors.surface, color: theme.colors.text, borderColor: theme.colors.placeholder, paddingRight: 50 }]}
-            placeholder="Password"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry={!showPassword}
-            placeholderTextColor={theme.colors.placeholder}
-          />
-          <TouchableOpacity
-            onPress={() => setShowPassword((prev) => !prev)}
-            style={styles.eyeIcon}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          >
-            <MaterialCommunityIcons
-              name={showPassword ? 'eye-off' : 'eye'}
-              size={24}
-              color={theme.colors.text}
-            />
-          </TouchableOpacity>
+      {!!error && <ErrorBanner message={error} />}
+
+      <FormInput
+        label="Full name *"
+        icon="account-outline"
+        placeholder="What should we call you?"
+        value={name}
+        onChangeText={setName}
+        autoCapitalize="words"
+        autoComplete="name"
+      />
+
+      {!!verifiedEmail && (
+        <View style={[styles.verifiedBadge, { backgroundColor: theme.colors.successSoft }]}>
+          <MaterialCommunityIcons name="check-decagram" size={16} color={theme.colors.success} />
+          <Text style={[styles.verifiedText, { color: theme.colors.success }]}>Email verified</Text>
         </View>
-      </View>
-      <View style={{ width: '100%', marginBottom: 15 }}>
-        <Text style={[styles.label, { color: theme.colors.text }]}>Confirm Password <Text style={{ color: 'red' }}>*</Text></Text>
-        <View style={{ position: 'relative' }}>
-          <TextInput
-            style={[styles.input, { marginBottom: 0, backgroundColor: theme.colors.surface, color: theme.colors.text, borderColor: theme.colors.placeholder, paddingRight: 50 }]}
-            placeholder="Confirm Password"
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-            secureTextEntry={!showConfirmPassword}
-            placeholderTextColor={theme.colors.placeholder}
-          />
-          <TouchableOpacity
-            onPress={() => setShowConfirmPassword((prev) => !prev)}
-            style={styles.eyeIcon}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          >
-            <MaterialCommunityIcons
-              name={showConfirmPassword ? 'eye-off' : 'eye'}
-              size={24}
-              color={theme.colors.text}
-            />
-          </TouchableOpacity>
-        </View>
-      </View>
-      <TouchableOpacity style={[styles.button, { backgroundColor: theme.colors.primary }]} onPress={handleSignup} disabled={loading}>
-        <Text style={[styles.buttonText, { color: theme.colors.surface }]}>{loading ? 'Signing Up...' : 'Sign Up'}</Text>
-      </TouchableOpacity>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      )}
+      <FormInput
+        label="Email address *"
+        icon="email-outline"
+        placeholder="you@example.com"
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        keyboardType="email-address"
+        autoComplete="email"
+        editable={!verifiedEmail}
+      />
+      <FormInput
+        label="Phone number (optional)"
+        icon="phone-outline"
+        placeholder="10–15 digits"
+        value={phoneNumber}
+        onChangeText={setPhoneNumber}
+        keyboardType="phone-pad"
+        autoComplete="tel"
+      />
+      <FormInput
+        label="Username *"
+        icon="at"
+        placeholder="Choose a unique username"
+        value={username}
+        onChangeText={setUsername}
+        autoCapitalize="none"
+        autoComplete="username"
+      />
+      <FormInput
+        label="Password *"
+        icon="lock-outline"
+        placeholder="At least 6 characters"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry={!showPassword}
+        rightIcon={showPassword ? 'eye-off-outline' : 'eye-outline'}
+        onRightIconPress={() => setShowPassword((value) => !value)}
+        autoComplete="new-password"
+      />
+      <FormInput
+        label="Confirm password *"
+        icon="lock-check-outline"
+        placeholder="Repeat your password"
+        value={confirmPassword}
+        onChangeText={setConfirmPassword}
+        secureTextEntry={!showConfirmPassword}
+        rightIcon={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'}
+        onRightIconPress={() => setShowConfirmPassword((value) => !value)}
+        onSubmitEditing={handleSignup}
+      />
+
+      <AppButton label="Create my account" icon="arrow-right" onPress={handleSignup} loading={loading} />
+      <Text style={[styles.privacyText, { color: theme.colors.placeholder }]}>
+        Your information is used only to create and secure your Frugify account.
+      </Text>
+    </AuthLayout>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  label: {
-    fontSize: 15,
-    fontWeight: '500',
-    marginBottom: 2,
-    marginLeft: 2,
+  formIntro: {
+    marginBottom: 22,
   },
-  container: {
-    flex: 1,
+  formTitle: {
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '800',
+    letterSpacing: -0.4,
   },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
+  formSubtitle: {
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 4,
+  },
+  verifiedBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
     alignItems: 'center',
-    padding: 20,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginBottom: 20,
-  },
-  input: {
-    width: '100%',
-    height: 50,
-    borderWidth: 1,
-    borderRadius: 5,
+    gap: 6,
     paddingHorizontal: 10,
-    marginBottom: 15,
+    paddingVertical: 6,
+    borderRadius: 12,
+    marginBottom: 10,
   },
-  eyeIcon: {
-    position: 'absolute',
-    right: 15,
-    top: 0,
-    bottom: 0,
-    justifyContent: 'center',
-    alignItems: 'center',
-    width: 40,
-    height: 50,
+  verifiedText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
-  button: {
-    width: '100%',
-    height: 50,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: 5,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  errorContainer: {
-    width: '100%',
-    padding: 12,
-    borderRadius: 5,
-    marginBottom: 15,
-  },
-  errorText: {
-    fontSize: 14,
+  privacyText: {
+    fontSize: 11,
+    lineHeight: 17,
     textAlign: 'center',
+    marginTop: 16,
+    paddingHorizontal: 10,
   },
 });
-
-export default SignupScreen;

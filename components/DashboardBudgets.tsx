@@ -1,117 +1,144 @@
 import React, { useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
+import { StackNavigationProp } from '@react-navigation/stack';
 import { useTheme } from '../contexts/ThemeContext';
 import { useDate } from '../contexts/DateContext';
 import { useLocalBudgets } from '../hooks/useBudgets';
 import { useCombinedSummary } from '../hooks/useCombinedTransactions';
-import { getQueryTimeFormat, getProRataBudget } from '../lib/date-utils';
+import { getProRataBudget, getQueryTimeFormat } from '../lib/date-utils';
+import { formatCurrency } from '../lib/formatters';
 import BudgetProgressBar from './BudgetProgressBar';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useCategories } from '../hooks/useCategories';
+import { RootStackParamList } from '../App';
 
 export default function DashboardBudgets() {
   const { theme } = useTheme();
+  const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
   const { timeRange, startDate, endDate } = useDate();
-  const { data: categories } = useCategories('expense');
-
-  // Use the month from the selected date to fetch the relevant month's budget
   const month = startDate.getMonth() + 1;
   const year = startDate.getFullYear();
+  const { data: budgets, isLoading } = useLocalBudgets(month, year);
+  const { data: summary } = useCombinedSummary(timeRange, getQueryTimeFormat(startDate), getQueryTimeFormat(endDate));
+  const { data: monthlySummary } = useCombinedSummary(
+    'month',
+    getQueryTimeFormat(new Date(year, month - 1, 1)),
+    getQueryTimeFormat(new Date(year, month, 0))
+  );
 
-  const { data: budgets, isLoading: isBudgetsLoading } = useLocalBudgets(month, year);
-  
-  const startDateStr = getQueryTimeFormat(startDate);
-  const endDateStr = getQueryTimeFormat(endDate);
-  const { data: summary } = useCombinedSummary(timeRange, startDateStr, endDateStr);
-
-  const monthStartStr = getQueryTimeFormat(new Date(year, month - 1, 1));
-  const monthEndStr = getQueryTimeFormat(new Date(year, month, 0));
-  const { data: monthlySummary } = useCombinedSummary('month', monthStartStr, monthEndStr);
-
-  const { overallBudget, categoryBudgets } = useMemo(() => {
-    if (!budgets) return { overallBudget: null, categoryBudgets: [] };
-    const overall = budgets.find(b => b.categoryId === null) || null;
-    const catBudgets = budgets.filter(b => b.categoryId !== null);
-    
-    // Sort category budgets by amount (highest first)
-    catBudgets.sort((a, b) => b.amount - a.amount);
-    
-    const totalMonthExpense = monthlySummary?.expense || 0;
-    const currentTimeframeExpense = summary?.expense || 0;
-    const proRataOverall = overall ? { ...overall, amount: getProRataBudget(overall.amount, timeRange, startDate, totalMonthExpense, currentTimeframeExpense) } : null;
-
-    return { overallBudget: proRataOverall, categoryBudgets: catBudgets };
+  const overallBudget = useMemo(() => {
+    const overall = budgets?.find((budget) => budget.categoryId === null);
+    if (!overall) return null;
+    return {
+      ...overall,
+      amount: getProRataBudget(
+        overall.amount,
+        timeRange,
+        startDate,
+        monthlySummary?.expense || 0,
+        summary?.expense || 0
+      ),
+    };
   }, [budgets, timeRange, startDate, monthlySummary, summary]);
 
-  if (isBudgetsLoading || !overallBudget) {
-    return null; // Don't show if there is no overall budget
-  }
+  if (isLoading || !overallBudget) return null;
 
-  // Calculate spending per category
-  const spendingByCategory = useMemo(() => {
-    const map: Record<string, number> = {};
-    let totalExpense = 0;
-
-    if (summary?.categoryData) {
-      for (const cat of summary.categoryData) {
-        if (cat.type === 'expense') {
-          map[cat.id.toString()] = cat.amount;
-          totalExpense += cat.amount;
-        }
-      }
-    }
-    map['overall'] = totalExpense;
-    return map;
-  }, [summary]);
+  const spent = summary?.expense || 0;
+  const remaining = overallBudget.amount - spent;
+  const periodLabel = timeRange === 'day' ? 'Daily budget' : timeRange === 'week' ? 'Weekly budget' : timeRange === 'year' ? 'Yearly budget' : 'Monthly budget';
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.surface }]}>
+    <View style={[styles.container, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
       <View style={styles.header}>
-        <MaterialCommunityIcons name="target" size={20} color={theme.colors.primary} />
-        <Text style={[styles.title, { color: theme.colors.text }]}>Budget Overview</Text>
-      </View>
-
-      {overallBudget && (
-        <View style={styles.budgetItem}>
-          <BudgetProgressBar
-            label={timeRange === 'day' ? "Overall Daily Budget" : timeRange === 'week' ? "Overall Weekly Budget" : timeRange === 'year' ? "Overall Yearly Budget" : "Overall Monthly Budget"}
-            spent={spendingByCategory['overall'] || 0}
-            budget={overallBudget.amount}
-            compact={true}
-          />
+        <View style={[styles.icon, { backgroundColor: theme.colors.primaryContainer }]}>
+          <MaterialCommunityIcons name="target" size={19} color={theme.colors.primary} />
         </View>
-      )}
+        <View style={styles.titleCopy}>
+          <Text style={[styles.title, { color: theme.colors.text }]}>Budget health</Text>
+          <Text style={[styles.subtitle, { color: theme.colors.textSecondary }]}>{periodLabel}</Text>
+        </View>
+        <Pressable
+          onPress={() => navigation.navigate('Budget')}
+          hitSlop={8}
+          style={({ pressed }) => [styles.manageButton, pressed && styles.pressed]}
+        >
+          <Text style={[styles.manageText, { color: theme.colors.primary }]}>Details</Text>
+          <MaterialCommunityIcons name="chevron-right" size={17} color={theme.colors.primary} />
+        </Pressable>
+      </View>
+      <BudgetProgressBar label="Spending pace" spent={spent} budget={overallBudget.amount} compact />
+      <View style={[styles.footer, { borderTopColor: theme.colors.border }]}>
+        <MaterialCommunityIcons
+          name={remaining >= 0 ? 'check-circle-outline' : 'alert-circle-outline'}
+          size={15}
+          color={remaining >= 0 ? theme.colors.success : theme.colors.danger}
+        />
+        <Text style={[styles.footerText, { color: remaining >= 0 ? theme.colors.success : theme.colors.danger }]}>
+          {remaining >= 0 ? `${formatCurrency(remaining)} still available` : `${formatCurrency(Math.abs(remaining))} above your plan`}
+        </Text>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    marginHorizontal: 16,
-    marginBottom: 16,
-    padding: 16,
-    borderRadius: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
+    marginHorizontal: 20,
+    marginBottom: 22,
+    padding: 17,
+    borderRadius: 22,
+    borderWidth: 1,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 17,
+  },
+  icon: {
+    width: 39,
+    height: 39,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 11,
+  },
+  titleCopy: {
+    flex: 1,
   },
   title: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginLeft: 8,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '800',
+    letterSpacing: -0.2,
   },
-  budgetItem: {
-    marginBottom: 8,
+  subtitle: {
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 1,
   },
-  divider: {
-    height: 1,
-    marginVertical: 12,
+  manageButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 5,
+  },
+  manageText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  footer: {
+    borderTopWidth: 1,
+    marginTop: 15,
+    paddingTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  footerText: {
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '600',
+  },
+  pressed: {
+    opacity: 0.6,
   },
 });

@@ -1,35 +1,37 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, Text, TouchableOpacity, Alert } from 'react-native';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { Divider, Switch, Dialog, Portal, TextInput as PaperTextInput, Button } from 'react-native-paper';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { StackNavigationProp } from '@react-navigation/stack';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Header from '../components/Header';
+import BottomNav from '../components/BottomNav';
+import { AppButton, FormInput, SheetHeader } from '../components/ui';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useSettings } from '../contexts/SettingsContext';
-
-import Header from '../components/Header';
 import { RootStackParamList } from '../App';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 type NavigationProp = StackNavigationProp<RootStackParamList>;
+type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 export default function SettingsScreen() {
   const navigation = useNavigation<NavigationProp>();
   const { isDarkMode, toggleTheme, theme } = useTheme();
   const { user, logout, sendOtp, verifyOtp, resetPassword } = useAuth();
   const { autoFillTransactionEnabled, toggleAutoFillTransaction, isLoading: settingsLoading } = useSettings();
-
-  // Debug log to see what user data we have
-  React.useEffect(() => {
-    console.log('SettingsScreen - Current user data:', user);
-    console.log('SettingsScreen - User name:', user?.name);
-    console.log('SettingsScreen - User email:', user?.email);
-    console.log('SettingsScreen - User username:', user?.username);
-  }, [user]);
-
-  // Change password state
-  const [changePasswordVisible, setChangePasswordVisible] = useState(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [currentStep, setCurrentStep] = useState<'otp' | 'password'>('otp');
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -37,92 +39,66 @@ export default function SettingsScreen() {
   const [emailToken, setEmailToken] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleNavigateToCategories = () => {
-    navigation.navigate('Categories');
-  };
-
   const handleChangePassword = async () => {
     if (!user?.email) {
-      Alert.alert('Error', 'User email not found');
+      Alert.alert('Email unavailable', 'We could not find the email linked to your profile.');
       return;
     }
-
     setCurrentStep('otp');
-    setChangePasswordVisible(true);
-    
-    // Automatically send OTP to user's registered email
+    setPasswordVisible(true);
     setIsLoading(true);
     try {
       await sendOtp(user.email, 'reset_password');
-      Alert.alert('Success', `OTP sent to ${user.email}`);
+      Alert.alert('Check your inbox', `We sent a verification code to ${user.email}.`);
     } catch (error) {
-      Alert.alert('Error', 'Failed to send OTP. Please try again.');
-      setChangePasswordVisible(false);
+      Alert.alert('Unable to send code', 'Please try again in a moment.');
+      setPasswordVisible(false);
     } finally {
       setIsLoading(false);
     }
   };
 
   const handleVerifyOtp = async () => {
-    if (!otp.trim()) {
-      Alert.alert('Error', 'Please enter the OTP');
+    if (!otp.trim() || !user?.email) {
+      Alert.alert('Code required', 'Enter the verification code from your email.');
       return;
     }
-
-    if (!user?.email) {
-      Alert.alert('Error', 'User email not found');
-      return;
-    }
-
     setIsLoading(true);
     try {
       const token = await verifyOtp(user.email, otp);
-      setEmailToken(token); // Store the actual email_token returned by the API
+      setEmailToken(token);
       setCurrentStep('password');
-      Alert.alert('Success', 'OTP verified successfully');
     } catch (error) {
-      Alert.alert('Error', 'Invalid OTP. Please try again.');
+      Alert.alert('Invalid code', 'The code could not be verified. Please try again.');
     } finally {
       setIsLoading(false);
     }
   };
 
   const handleResetPassword = async () => {
-    if (!newPassword.trim()) {
-      Alert.alert('Error', 'Please enter a new password');
+    if (!newPassword.trim() || newPassword.length < 6) {
+      Alert.alert('Choose a stronger password', 'Your new password must be at least 6 characters.');
       return;
     }
-
     if (newPassword !== confirmPassword) {
-      Alert.alert('Error', 'Passwords do not match');
+      Alert.alert('Passwords do not match', 'Enter the same password in both fields.');
       return;
     }
-
-    if (newPassword.length < 6) {
-      Alert.alert('Error', 'Password must be at least 6 characters long');
-      return;
-    }
-
-    if (!user?.email) {
-      Alert.alert('Error', 'User email not found');
-      return;
-    }
-
+    if (!user?.email) return;
     setIsLoading(true);
     try {
       await resetPassword(user.email, newPassword, emailToken);
-      // Close dialog and reset form on success
-      setChangePasswordVisible(false);
-      resetChangePasswordForm();
-      Alert.alert('Success', 'Password changed successfully!');
+      closePasswordSheet();
+      Alert.alert('Password updated', 'Your account password has been changed successfully.');
     } catch (error) {
-      Alert.alert('Error', 'Failed to change password. Please try again.');
+      Alert.alert('Unable to change password', 'Please try again.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const resetChangePasswordForm = () => {
+  const closePasswordSheet = () => {
+    setPasswordVisible(false);
     setCurrentStep('otp');
     setOtp('');
     setNewPassword('');
@@ -130,278 +106,256 @@ export default function SettingsScreen() {
     setEmailToken('');
   };
 
+  const confirmLogout = () => {
+    Alert.alert('Sign out of Frugify?', 'You can sign back in at any time.', [
+      { text: 'Stay signed in', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => logout() },
+    ]);
+  };
+
+  const SettingRow = ({
+    icon,
+    title,
+    description,
+    onPress,
+    trailing,
+    danger = false,
+    hideDivider = false,
+  }: {
+    icon: IconName;
+    title: string;
+    description: string;
+    onPress?: () => void;
+    trailing?: React.ReactNode;
+    danger?: boolean;
+    hideDivider?: boolean;
+  }) => {
+    const content = (
+      <>
+        <View style={[styles.settingIcon, { backgroundColor: danger ? theme.colors.dangerSoft : theme.colors.surfaceVariant }]}>
+          <MaterialCommunityIcons name={icon} size={21} color={danger ? theme.colors.danger : theme.colors.primary} />
+        </View>
+        <View style={styles.settingCopy}>
+          <Text style={[styles.settingTitle, { color: danger ? theme.colors.danger : theme.colors.text }]}>{title}</Text>
+          <Text style={[styles.settingDescription, { color: theme.colors.textSecondary }]}>{description}</Text>
+        </View>
+        {trailing || (onPress && <MaterialCommunityIcons name="chevron-right" size={21} color={theme.colors.placeholder} />)}
+      </>
+    );
+    const rowStyle = [
+      styles.settingRow,
+      !hideDivider && { borderBottomColor: theme.colors.border, borderBottomWidth: 1 },
+    ];
+
+    if (!onPress) return <View style={rowStyle}>{content}</View>;
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        style={({ pressed }) => [rowStyle, pressed && styles.pressed]}
+      >
+        {content}
+      </Pressable>
+    );
+  };
+
+  const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
+    <View style={styles.section}>
+      <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>{title}</Text>
+      <View style={[styles.sectionCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>{children}</View>
+    </View>
+  );
+
+  const initials = (user?.name || user?.username || 'F')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <Header />
-      
-      <View style={styles.content}>
-        {/* Profile Section */}
-        <View style={styles.profileSection}>
-          <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>Profile</Text>
-          
-          <View style={styles.profileItem}>
-            <MaterialCommunityIcons 
-              name="account" 
-              size={24} 
-              color={theme.colors.text} 
-              style={styles.profileIcon}
-            />
-            <View style={styles.profileInfo}>
-              <Text style={[styles.profileLabel, { color: theme.colors.placeholder }]}>Name</Text>
-              <Text style={[styles.profileValue, { color: theme.colors.text }]}>{user?.name || 'N/A'}</Text>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]} edges={['top', 'bottom']}>
+      <Header title="Settings" subtitle="Your space, tuned to you." />
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <View style={[styles.profileCard, { backgroundColor: theme.colors.primaryContainer, borderColor: theme.colors.border }]}>
+          <View style={[styles.profileOrb, { backgroundColor: theme.colors.primary }]} />
+          <View style={[styles.avatar, { backgroundColor: theme.colors.primary }]}>
+            <Text style={[styles.avatarText, { color: theme.colors.onPrimary }]}>{initials}</Text>
+          </View>
+          <View style={styles.profileCopy}>
+            <Text style={[styles.profileName, { color: theme.colors.text }]} numberOfLines={1}>{user?.name || 'Frugify member'}</Text>
+            <Text style={[styles.profileUsername, { color: theme.colors.textSecondary }]} numberOfLines={1}>@{user?.username || 'username'}</Text>
+            <View style={styles.emailRow}>
+              <MaterialCommunityIcons name="email-outline" size={13} color={theme.colors.textSecondary} />
+              <Text style={[styles.profileEmail, { color: theme.colors.textSecondary }]} numberOfLines={1}>{user?.email || 'No email available'}</Text>
             </View>
           </View>
-
-          <View style={styles.profileItem}>
-            <MaterialCommunityIcons 
-              name="email" 
-              size={24} 
-              color={theme.colors.text} 
-              style={styles.profileIcon}
-            />
-            <View style={styles.profileInfo}>
-              <Text style={[styles.profileLabel, { color: theme.colors.placeholder }]}>Email</Text>
-              <Text style={[styles.profileValue, { color: theme.colors.text }]}>{user?.email || 'N/A'}</Text>
-            </View>
+          <View style={[styles.activeBadge, { backgroundColor: theme.colors.surface }]}>
+            <View style={[styles.activeDot, { backgroundColor: theme.colors.success }]} />
+            <Text style={[styles.activeText, { color: theme.colors.success }]}>Active</Text>
           </View>
-
-          <View style={styles.profileItem}>
-            <MaterialCommunityIcons 
-              name="account-circle" 
-              size={24} 
-              color={theme.colors.text} 
-              style={styles.profileIcon}
-            />
-            <View style={styles.profileInfo}>
-              <Text style={[styles.profileLabel, { color: theme.colors.placeholder }]}>Username</Text>
-              <Text style={[styles.profileValue, { color: theme.colors.text }]}>{user?.username || 'N/A'}</Text>
-            </View>
-          </View>
-
-          <TouchableOpacity style={styles.changePasswordButton} onPress={handleChangePassword}>
-            <MaterialCommunityIcons 
-              name="lock-reset" 
-              size={24} 
-              color={theme.colors.primary} 
-              style={styles.settingIcon}
-            />
-            <Text style={[styles.changePasswordText, { color: theme.colors.primary }]}>Change Password</Text>
-            <MaterialCommunityIcons 
-              name="chevron-right" 
-              size={24} 
-              color={theme.colors.placeholder} 
-            />
-          </TouchableOpacity>
         </View>
 
-        <Divider style={{ backgroundColor: theme.colors.placeholder, marginVertical: 16 }} />
-
-        {/* Dark Mode Toggle */}
-        <View style={styles.settingItem}>
-          <View style={styles.settingItemContent}>
-            <MaterialCommunityIcons 
-              name="theme-light-dark" 
-              size={24} 
-              color={theme.colors.text} 
-              style={styles.settingIcon}
-            />
-            <Text style={[styles.settingText, { color: theme.colors.text }]}>Dark Mode</Text>
-          </View>
-          <Switch value={isDarkMode} onValueChange={toggleTheme} color={theme.colors.primary} />
-        </View>
-
-        <Divider style={{ backgroundColor: theme.colors.placeholder, marginVertical: 16 }} />
-
-        {/* Auto-Fill Transaction Toggle */}
-        <View style={styles.settingItem}>
-          <View style={styles.settingItemContent}>
-            <MaterialCommunityIcons 
-              name="auto-fix" 
-              size={24} 
-              color={theme.colors.text} 
-              style={styles.settingIcon}
-            />
-            <Text style={[styles.settingText, { color: theme.colors.text }]}>Auto-Fill Transaction</Text>
-          </View>
-          <Switch 
-            value={autoFillTransactionEnabled} 
-            onValueChange={toggleAutoFillTransaction} 
-            color={theme.colors.primary}
-            disabled={settingsLoading}
+        <Section title="PREFERENCES">
+          <SettingRow
+            icon="theme-light-dark"
+            title="Dark mode"
+            description={isDarkMode ? 'Deep, calm colors for low light' : 'Switch to a softer evening palette'}
+            trailing={
+              <Switch
+                value={isDarkMode}
+                onValueChange={toggleTheme}
+                trackColor={{ false: theme.colors.outline, true: theme.colors.primary }}
+                thumbColor={theme.colors.surface}
+                accessibilityLabel="Toggle dark mode"
+              />
+            }
           />
-        </View>
-        
-        <Divider style={{ backgroundColor: theme.colors.placeholder, marginVertical: 16 }} />
-
-        {/* Categories Navigation */}
-        <TouchableOpacity style={styles.settingItem} onPress={handleNavigateToCategories}>
-          <View style={styles.settingItemContent}>
-            <MaterialCommunityIcons 
-              name="shape" 
-              size={24} 
-              color={theme.colors.text} 
-              style={styles.settingIcon}
-            />
-            <Text style={[styles.settingText, { color: theme.colors.text }]}>Categories</Text>
-          </View>
-          <MaterialCommunityIcons 
-            name="chevron-right" 
-            size={24} 
-            color={theme.colors.placeholder} 
+          <SettingRow
+            icon="bell-badge-outline"
+            title="Smart transaction capture"
+            description="Create entries from supported payment alerts"
+            hideDivider
+            trailing={
+              <Switch
+                value={autoFillTransactionEnabled}
+                onValueChange={toggleAutoFillTransaction}
+                disabled={settingsLoading}
+                trackColor={{ false: theme.colors.outline, true: theme.colors.primary }}
+                thumbColor={theme.colors.surface}
+                accessibilityLabel="Toggle automatic transaction capture"
+              />
+            }
           />
-        </TouchableOpacity>
-      </View>
+        </Section>
 
-      {/* Change Password Dialog */}
-      <Portal>
-        <Dialog
-          visible={changePasswordVisible}
-          onDismiss={() => {
-            setChangePasswordVisible(false);
-            resetChangePasswordForm();
-          }}
-          style={{ backgroundColor: theme.colors.surface }}
+        <Section title="MANAGE">
+          <SettingRow
+            icon="shape-outline"
+            title="Categories"
+            description="Personalize your income and expense groups"
+            onPress={() => navigation.navigate('Categories')}
+          />
+          <SettingRow
+            icon="shield-key-outline"
+            title="Change password"
+            description="Verify your email to update your password"
+            onPress={handleChangePassword}
+            hideDivider
+          />
+        </Section>
+
+        <Section title="SESSION">
+          <SettingRow
+            icon="logout-variant"
+            title="Sign out"
+            description="End this session on your device"
+            onPress={confirmLogout}
+            danger
+            hideDivider
+          />
+        </Section>
+
+        <View style={styles.brandFooter}>
+          <MaterialCommunityIcons name="leaf" size={15} color={theme.colors.placeholder} />
+          <Text style={[styles.versionText, { color: theme.colors.placeholder }]}>FRUGIFY · VERSION 0.11.0</Text>
+        </View>
+        <Text style={[styles.footerMessage, { color: theme.colors.placeholder }]}>Small choices. Clearer finances.</Text>
+      </ScrollView>
+      <BottomNav />
+
+      <Modal visible={passwordVisible} transparent animationType="slide" onRequestClose={closePasswordSheet}>
+        <KeyboardAvoidingView
+          style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <Dialog.Title style={{ color: theme.colors.text }}>
-            Change Password
-          </Dialog.Title>
-          <Dialog.Content>
-            {currentStep === 'otp' && (
-              <View>
-                <Text style={[styles.dialogText, { color: theme.colors.text }]}>
-                  Enter the OTP sent to your registered email: {user?.email}
-                </Text>
-                <PaperTextInput
-                  label="OTP"
-                  value={otp}
-                  onChangeText={setOtp}
-                  style={styles.input}
-                  keyboardType="numeric"
-                  maxLength={6}
-                  theme={{ colors: { primary: theme.colors.primary } }}
-                />
-              </View>
-            )}
-
-            {currentStep === 'password' && (
-              <View>
-                <Text style={[styles.dialogText, { color: theme.colors.text }]}>
-                  Enter your new password
-                </Text>
-                <PaperTextInput
-                  label="New Password"
+          <View style={[styles.passwordSheet, { backgroundColor: theme.colors.surface }]}>
+            <SheetHeader
+              title="Change password"
+              subtitle={currentStep === 'otp' ? `Enter the code sent to ${user?.email}.` : 'Choose a new password for your account.'}
+              onClose={closePasswordSheet}
+            />
+            {currentStep === 'otp' ? (
+              <FormInput
+                label="6-digit verification code"
+                icon="shield-key-outline"
+                value={otp}
+                onChangeText={setOtp}
+                placeholder="Enter code"
+                keyboardType="number-pad"
+                maxLength={6}
+                autoFocus
+              />
+            ) : (
+              <>
+                <FormInput
+                  label="New password"
+                  icon="lock-outline"
                   value={newPassword}
                   onChangeText={setNewPassword}
-                  style={styles.input}
+                  placeholder="At least 6 characters"
                   secureTextEntry
-                  theme={{ colors: { primary: theme.colors.primary } }}
+                  autoFocus
                 />
-                <PaperTextInput
-                  label="Confirm Password"
+                <FormInput
+                  label="Confirm new password"
+                  icon="lock-check-outline"
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
-                  style={styles.input}
+                  placeholder="Repeat your password"
                   secureTextEntry
-                  theme={{ colors: { primary: theme.colors.primary } }}
                 />
-              </View>
+              </>
             )}
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button 
-              onPress={() => {
-                setChangePasswordVisible(false);
-                resetChangePasswordForm();
-              }} 
-              textColor={theme.colors.primary}
-            >
-              Cancel
-            </Button>
-            <Button
+            <AppButton
+              label={currentStep === 'otp' ? 'Verify code' : 'Update password'}
               onPress={currentStep === 'otp' ? handleVerifyOtp : handleResetPassword}
               loading={isLoading}
-              disabled={isLoading}
-              textColor={theme.colors.primary}
-            >
-              {currentStep === 'otp' ? 'Verify OTP' : 'Change Password'}
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
+            />
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  content: {
-    flex: 1,
-    padding: 16,
-  },
-  profileSection: {
-    marginBottom: 8,
-  },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginBottom: 16,
-  },
-  profileItem: {
+  container: { flex: 1 },
+  scrollContent: { paddingBottom: 28 },
+  profileCard: {
+    marginHorizontal: 20,
+    marginBottom: 25,
+    borderRadius: 25,
+    borderWidth: 1,
+    padding: 19,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    overflow: 'hidden',
   },
-  profileIcon: {
-    marginRight: 12,
-  },
-  profileInfo: {
-    flex: 1,
-  },
-  profileLabel: {
-    fontSize: 12,
-    fontWeight: '500',
-    marginBottom: 2,
-  },
-  profileValue: {
-    fontSize: 16,
-    fontWeight: '400',
-  },
-  changePasswordButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 16,
-    marginTop: 8,
-  },
-  changePasswordText: {
-    fontSize: 16,
-    fontWeight: '500',
-    flex: 1,
-    marginLeft: 12,
-  },
-  settingItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 16,
-  },
-  settingItemContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  settingIcon: {
-    marginRight: 12,
-  },
-  settingText: {
-    fontSize: 16,
-  },
-  input: {
-    marginBottom: 16,
-  },
-  dialogText: {
-    fontSize: 14,
-    marginBottom: 16,
-    lineHeight: 20,
-  },
+  profileOrb: { position: 'absolute', width: 150, height: 150, borderRadius: 75, right: -75, top: -75, opacity: 0.05 },
+  avatar: { width: 62, height: 62, borderRadius: 21, alignItems: 'center', justifyContent: 'center', marginRight: 14 },
+  avatarText: { fontSize: 23, fontWeight: '800', letterSpacing: -0.5 },
+  profileCopy: { flex: 1, minWidth: 0 },
+  profileName: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.35 },
+  profileUsername: { fontSize: 12, lineHeight: 17, marginTop: 1 },
+  emailRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
+  profileEmail: { flex: 1, fontSize: 11, lineHeight: 15 },
+  activeBadge: { position: 'absolute', right: 12, top: 12, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 10 },
+  activeDot: { width: 5, height: 5, borderRadius: 3 },
+  activeText: { fontSize: 9, fontWeight: '700' },
+  section: { marginHorizontal: 20, marginBottom: 22 },
+  sectionLabel: { fontSize: 10, lineHeight: 14, fontWeight: '800', letterSpacing: 1.4, marginBottom: 9, marginLeft: 4 },
+  sectionCard: { borderRadius: 22, borderWidth: 1, overflow: 'hidden' },
+  settingRow: { minHeight: 78, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, paddingVertical: 13 },
+  settingIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  settingCopy: { flex: 1, marginRight: 9 },
+  settingTitle: { fontSize: 14, lineHeight: 19, fontWeight: '700' },
+  settingDescription: { fontSize: 11, lineHeight: 16, marginTop: 3 },
+  brandFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 3 },
+  versionText: { fontSize: 9, lineHeight: 13, fontWeight: '700', letterSpacing: 1.1 },
+  footerMessage: { fontSize: 11, textAlign: 'center', marginTop: 6 },
+  modalOverlay: { flex: 1, justifyContent: 'flex-end' },
+  passwordSheet: { borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingHorizontal: 22, paddingTop: 14, paddingBottom: 34 },
+  pressed: { opacity: 0.65 },
 });

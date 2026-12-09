@@ -3,6 +3,7 @@
     "version": "0.11.0",
     "name": "Frugify",
     "icon": "./icon.png",
+    "userInterfaceStyle": "automatic",
     "scheme": "com.thehitmanranjan.frugify",
     "extra": {
       "eas": {
@@ -16,7 +17,9 @@
       "buildToolsVersion": "35.0.0"
     },
     "splash": {
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#173F33",
+      "image": "./icon.png",
+      "resizeMode": "contain"
     }
   }
 }

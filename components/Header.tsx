@@ -1,31 +1,35 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, Animated, Easing, TextInput, FlatList, ActivityIndicator } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  FlatList,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useAuth } from '../contexts/AuthContext';
 import { StackNavigationProp } from '@react-navigation/stack';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import InsightsSheet from './InsightsSheet';
 import AISparkleIcon from './AISparkleIcon';
-import { useTheme } from '../contexts/ThemeContext'; // Import useTheme
+import { BrandMark, IconButton } from './ui';
+import { useTheme } from '../contexts/ThemeContext';
 import { useSync } from '../contexts/SyncContext';
 import { useDate } from '../contexts/DateContext';
 import { useSearch } from '../contexts/SearchContext';
 import { apiRequest } from '../lib/apiClient';
-import { formatCurrency, formatTransactionAmount } from '../lib/formatters';
+import { formatTransactionAmount } from '../lib/formatters';
 import { formatTransactionDate } from '../lib/date-utils';
-
-type RootStackParamList = {
-  Home: undefined;
-  Budget: undefined;
-  Settings: undefined;
-  Categories: undefined;
-};
-
-type NavigationProp = StackNavigationProp<RootStackParamList>;
 
 interface HeaderProps {
   showBackButton?: boolean;
   title?: string;
+  subtitle?: string;
   onBackPress?: () => void;
 }
 
@@ -51,10 +55,7 @@ interface ApiSearchResponse {
       categoryName: string;
       userId: number;
     };
-    metadata: {
-      summary: string;
-      searchableText: string;
-    };
+    metadata: { summary: string; searchableText: string };
     score: number;
   }[];
   total: number;
@@ -62,32 +63,38 @@ interface ApiSearchResponse {
   query: string;
 }
 
-export default function Header({ showBackButton = false, title, onBackPress }: HeaderProps = {}) {
+type NavigationProp = StackNavigationProp<{
+  Home: undefined;
+  Budget: undefined;
+  Settings: undefined;
+  Categories: undefined;
+}>;
+
+export default function Header({ showBackButton = false, title, subtitle, onBackPress }: HeaderProps = {}) {
   const navigation = useNavigation<NavigationProp>();
-  const { logout } = useAuth();
-  const { theme } = useTheme(); // Use theme from context
+  const { theme } = useTheme();
   const { syncing, triggerSync } = useSync();
   const { setCurrentDate, setTimeRange } = useDate();
   const { setSearchTarget } = useSearch();
   const rotateAnim = useRef(new Animated.Value(0)).current;
 
-  // Search states
   const [searchVisible, setSearchVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState('');
   const [totalResults, setTotalResults] = useState(0);
   const [showingLimitedResults, setShowingLimitedResults] = useState(false);
+  const [insightsVisible, setInsightsVisible] = useState(false);
   const searchInputRef = useRef<TextInput>(null);
-
-  const MAX_DISPLAYED_RESULTS = 50; // Limit displayed results for performance
+  const MAX_DISPLAYED_RESULTS = 50;
 
   useEffect(() => {
     if (syncing) {
       Animated.loop(
         Animated.timing(rotateAnim, {
           toValue: 1,
-          duration: 700,
+          duration: 750,
           easing: Easing.linear,
           useNativeDriver: true,
         })
@@ -98,572 +105,443 @@ export default function Header({ showBackButton = false, title, onBackPress }: H
     }
   }, [syncing, rotateAnim]);
 
-  const spin = rotateAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
+  const spin = rotateAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
-  const [drawerVisible, setDrawerVisible] = useState(false);
-  const [insightsVisible, setInsightsVisible] = useState(false);
+  useEffect(() => {
+    const timeoutId = setTimeout(async () => {
+      if (!searchVisible) return;
+      const query = searchQuery.trim();
+      if (!query) {
+        setSearchResults([]);
+        setTotalResults(0);
+        setSearchError('');
+        return;
+      }
 
-  // Search API call
-  const searchTransactions = async (query: string) => {
-    if (!query.trim()) {
-      setSearchResults([]);
-      setTotalResults(0);
-      return;
-    }
-
-    setSearchLoading(true);
-    try {
-      const response = await apiRequest<ApiSearchResponse>(
-        'GET',
-        `/api/search/transactions?query=${encodeURIComponent(query)}`
-      );
-      
-      // Transform API response to SearchResult format
-      const transformedResults: SearchResult[] = response.results
-        .filter(result => result.score >= 0.5) // Filter out results with score less than 0.5
-        .slice(0, MAX_DISPLAYED_RESULTS) // Limit results for performance
-        .map(result => {
-          // Determine transaction type based on category name or amount
-          // Common income categories: salary, income, bonus, interest, etc.
-          const incomeKeywords = ['salary', 'income', 'bonus', 'interest', 'dividend', 'refund', 'cashback'];
-          const isIncome = incomeKeywords.some(keyword => 
-            result.content.categoryName.toLowerCase().includes(keyword)
-          );
-          
-          return {
+      setSearchLoading(true);
+      setSearchError('');
+      try {
+        const response = await apiRequest<ApiSearchResponse>(
+          'GET',
+          `/api/search/transactions?query=${encodeURIComponent(query)}`
+        );
+        const incomeKeywords = ['salary', 'income', 'bonus', 'interest', 'dividend', 'refund', 'cashback'];
+        const transformedResults: SearchResult[] = response.results
+          .filter((result) => result.score >= 0.5)
+          .slice(0, MAX_DISPLAYED_RESULTS)
+          .map((result) => ({
             id: result.content.id,
             description: result.content.description,
             amount: result.content.amount,
-            type: isIncome ? 'income' : 'expense',
+            type: incomeKeywords.some((keyword) => result.content.categoryName.toLowerCase().includes(keyword))
+              ? 'income'
+              : 'expense',
             category: result.content.categoryName,
             date: result.content.date,
             category_id: result.content.categoryId,
-          };
-        });
-      
-      setSearchResults(transformedResults);
-      setTotalResults(response.total);
-      setShowingLimitedResults(response.total > MAX_DISPLAYED_RESULTS);
-    } catch (error) {
-      console.error('Search error:', error);
-      setSearchResults([]);
-      setTotalResults(0);
-    } finally {
-      setSearchLoading(false);
-    }
-  };
-
-  // Debounced search
-  useEffect(() => {
-    const timeoutId = setTimeout(() => {
-      if (searchVisible) {
-        searchTransactions(searchQuery);
+          }));
+        setSearchResults(transformedResults);
+        setTotalResults(response.total);
+        setShowingLimitedResults(response.total > MAX_DISPLAYED_RESULTS);
+      } catch (error) {
+        console.error('Search error:', error);
+        setSearchResults([]);
+        setTotalResults(0);
+        setSearchError('Search is unavailable right now. Check your connection and try again.');
+      } finally {
+        setSearchLoading(false);
       }
     }, 300);
 
     return () => clearTimeout(timeoutId);
   }, [searchQuery, searchVisible]);
 
-  // Handle search icon click
-  const handleSearchPress = () => {
-    setSearchVisible(true);
-    setTimeout(() => {
-      searchInputRef.current?.focus();
-    }, 100);
-  };
-
-  // Handle search close
-  const handleSearchClose = () => {
+  const closeSearch = () => {
     setSearchVisible(false);
     setSearchQuery('');
     setSearchResults([]);
     setTotalResults(0);
+    setSearchError('');
     setShowingLimitedResults(false);
   };
 
-  // Handle search result click
   const handleSearchResultPress = (result: SearchResult) => {
-    // Navigate to the specific date
-    const resultDate = new Date(result.date);
-    setCurrentDate(resultDate);
+    setCurrentDate(new Date(result.date));
     setTimeRange('day');
-    
-    // Set search target for the home screen to expand the category
-    setSearchTarget({
-      categoryId: result.category_id,
-      transactionId: result.id,
-    });
-    
-    // Close search
-    handleSearchClose();
-    
-    // Navigate to home if not already there
+    setSearchTarget({ categoryId: result.category_id, transactionId: result.id });
+    closeSearch();
     navigation.navigate('Home');
   };
 
-  // Render search result item
   const renderSearchResult = ({ item }: { item: SearchResult }) => (
-    <TouchableOpacity
-      style={[styles.searchResultItem, { borderBottomColor: theme.colors.placeholder }]}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open transaction ${item.description}`}
+      style={({ pressed }) => [
+        styles.resultItem,
+        { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
+        pressed && styles.pressed,
+      ]}
       onPress={() => handleSearchResultPress(item)}
     >
-      <View style={styles.searchResultContent}>
-        <View style={styles.searchResultLeft}>
-          <Text style={[styles.searchResultDescription, { color: theme.colors.text }]} numberOfLines={1}>
-            {item.description}
-          </Text>
-          <Text style={[styles.searchResultCategory, { color: theme.colors.placeholder }]}>
-            {item.category} • {formatTransactionDate(item.date)}
-          </Text>
-        </View>
-        <Text style={[
-          styles.searchResultAmount,
-          { color: item.type === 'income' ? '#4CAF50' : '#F44336' }
-        ]}>
-          {formatTransactionAmount(item.amount, item.type)}
+      <View style={[styles.resultIcon, { backgroundColor: theme.colors.surfaceVariant }]}>
+        <MaterialCommunityIcons name="receipt" size={21} color={theme.colors.primary} />
+      </View>
+      <View style={styles.resultCopy}>
+        <Text style={[styles.resultDescription, { color: theme.colors.text }]} numberOfLines={1}>
+          {item.description || item.category}
+        </Text>
+        <Text style={[styles.resultMeta, { color: theme.colors.textSecondary }]} numberOfLines={1}>
+          {item.category} · {formatTransactionDate(item.date)}
         </Text>
       </View>
-    </TouchableOpacity>
+      <View style={styles.resultAmountWrap}>
+        <Text style={[styles.resultAmount, { color: theme.colors.text }]}>
+          {formatTransactionAmount(item.amount, item.type)}
+        </Text>
+        <MaterialCommunityIcons name="arrow-top-right" size={16} color={theme.colors.placeholder} />
+      </View>
+    </Pressable>
   );
-
-  const handleBackPress = () => {
-    if (onBackPress) {
-      onBackPress();
-    } else {
-      navigation.goBack();
-    }
-  };
 
   return (
     <>
-      <View style={[styles.header, { backgroundColor: theme.colors.surface }]}>
-        <View style={styles.leftContainer}>
-          {showBackButton ? (
-            <TouchableOpacity 
-              style={styles.iconButton}
-              onPress={handleBackPress}
-            >
-              <MaterialCommunityIcons name="arrow-left" size={24} color={theme.colors.text} />
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity 
-              style={styles.iconButton}
-              onPress={() => setDrawerVisible(true)}
-            >
-              <MaterialCommunityIcons name="menu" size={24} color={theme.colors.text} />
-            </TouchableOpacity>
-          )}
-          <Text style={[styles.title, { color: theme.colors.text }]}>
-            {title || 'Frugify'}
-          </Text>
-        </View>
-        <View style={styles.rightContainer}>
-          {!showBackButton && (
-            <>
-              <TouchableOpacity style={styles.iconButton} onPress={handleSearchPress}>
-                <MaterialCommunityIcons name="magnify" size={24} color={theme.colors.text} />
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.iconButton} onPress={triggerSync}>
+      <View style={[styles.header, title ? styles.detailHeader : undefined]}>
+        {title ? (
+          <View style={styles.titleRow}>
+            {showBackButton && (
+              <IconButton
+                icon="arrow-left"
+                accessibilityLabel="Go back"
+                onPress={onBackPress || (() => navigation.goBack())}
+                style={styles.backButton}
+              />
+            )}
+            <View style={styles.titleCopy}>
+              <Text style={[styles.screenEyebrow, { color: theme.colors.primary }]}>FRUGIFY</Text>
+              <Text style={[styles.screenTitle, { color: theme.colors.text }]}>{title}</Text>
+              {subtitle && <Text style={[styles.screenSubtitle, { color: theme.colors.textSecondary }]}>{subtitle}</Text>}
+            </View>
+          </View>
+        ) : (
+          <>
+            <View style={styles.brandContainer}>
+              <BrandMark size={39} />
+              <View>
+                <Text style={[styles.brandName, { color: theme.colors.text }]}>frugify</Text>
+                <Text style={[styles.brandTagline, { color: theme.colors.textSecondary }]}>Money, in focus.</Text>
+              </View>
+            </View>
+            <View style={styles.actions}>
+              <IconButton icon="magnify" accessibilityLabel="Search transactions" onPress={() => setSearchVisible(true)} />
+              <IconButton
+                icon="refresh"
+                accessibilityLabel="Sync transactions"
+                onPress={triggerSync}
+              >
                 <Animated.View style={{ transform: [{ rotate: spin }] }}>
-                  <MaterialCommunityIcons
-                    name="refresh"
-                    size={24}
-                    color={theme.colors.text}
-                  />
+                  <MaterialCommunityIcons name="refresh" size={20} color={theme.colors.text} />
                 </Animated.View>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={styles.iconButton}
+              </IconButton>
+              <IconButton
+                icon="creation"
+                accessibilityLabel="Open AI insights"
                 onPress={() => setInsightsVisible(true)}
+                backgroundColor={theme.colors.primaryContainer}
               >
-                <AISparkleIcon size={24} color={theme.colors.text} />
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={styles.iconButton}
-                onPress={() => navigation.navigate('Settings')}
-              >
-                <MaterialCommunityIcons name="cog" size={24} color={theme.colors.text} />
-              </TouchableOpacity>
-            </>
-          )}
-        </View>
+                <AISparkleIcon size={22} color={theme.colors.primary} />
+              </IconButton>
+            </View>
+          </>
+        )}
       </View>
 
-      {/* Search Bar */}
-      {searchVisible && (
-        <View style={[styles.searchContainer, { backgroundColor: theme.colors.surface }]}>
-          <View style={[styles.searchInputContainer, { backgroundColor: theme.colors.background, borderColor: theme.colors.placeholder }]}>
-            <MaterialCommunityIcons name="magnify" size={20} color={theme.colors.placeholder} style={styles.searchIcon} />
-            <TextInput
-              ref={searchInputRef}
-              style={[styles.searchInput, { color: theme.colors.text }]}
-              placeholder="Search transactions..."
-              placeholderTextColor={theme.colors.placeholder}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              autoFocus
-            />
-            <TouchableOpacity onPress={handleSearchClose} style={styles.searchCloseButton}>
-              <MaterialCommunityIcons name="close" size={20} color={theme.colors.placeholder} />
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {/* Search Results */}
-      {searchVisible && (
-        <View style={[styles.searchResultsContainer, { backgroundColor: theme.colors.surface }]}>
-          {searchLoading ? (
-            <View style={styles.searchLoadingContainer}>
-              <ActivityIndicator size="small" color={theme.colors.primary} />
-              <Text style={[styles.searchLoadingText, { color: theme.colors.text }]}>Searching...</Text>
-            </View>
-          ) : searchResults.length > 0 ? (
-            <>
-              {totalResults > 0 && (
-                <View style={styles.searchResultsHeader}>
-                  <Text style={[styles.searchResultsCount, { color: theme.colors.placeholder }]}>
-                    {showingLimitedResults 
-                      ? `Showing ${searchResults.length} of ${totalResults} results`
-                      : `${totalResults} result${totalResults !== 1 ? 's' : ''} found`
-                    }
-                  </Text>
-                  {showingLimitedResults && (
-                    <Text style={[styles.searchResultsNote, { color: theme.colors.placeholder }]}>
-                      Refine your search to see more specific results
-                    </Text>
-                  )}
-                </View>
+      <Modal visible={searchVisible} animationType="slide" onRequestClose={closeSearch}>
+        <SafeAreaView style={[styles.searchScreen, { backgroundColor: theme.colors.background }]}>
+          <View style={styles.searchHeader}>
+            <View style={[styles.searchInputShell, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+              <MaterialCommunityIcons name="magnify" size={21} color={theme.colors.placeholder} />
+              <TextInput
+                ref={searchInputRef}
+                style={[styles.searchInput, { color: theme.colors.text }]}
+                placeholder="Search your activity"
+                placeholderTextColor={theme.colors.placeholder}
+                selectionColor={theme.colors.primary}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                autoFocus
+                returnKeyType="search"
+              />
+              {!!searchQuery && (
+                <Pressable onPress={() => setSearchQuery('')} hitSlop={8} accessibilityLabel="Clear search">
+                  <MaterialCommunityIcons name="close-circle" size={19} color={theme.colors.placeholder} />
+                </Pressable>
               )}
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close search" onPress={closeSearch} hitSlop={8} style={({ pressed }) => pressed && styles.pressed}>
+              <Text style={[styles.cancelText, { color: theme.colors.primary }]}>Cancel</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.searchBody}>
+            <View style={styles.searchTitleRow}>
+              <Text style={[styles.searchTitle, { color: theme.colors.text }]}>
+                {searchQuery ? 'Search results' : 'Find a transaction'}
+              </Text>
+              {totalResults > 0 && (
+                <Text style={[styles.searchCount, { color: theme.colors.textSecondary }]}>
+                  {showingLimitedResults ? `${searchResults.length} of ${totalResults}` : `${totalResults} found`}
+                </Text>
+              )}
+            </View>
+
+            {searchLoading ? (
+              <View style={styles.searchState}>
+                <ActivityIndicator size="large" color={theme.colors.primary} />
+                <Text style={[styles.stateText, { color: theme.colors.textSecondary }]}>Looking through your activity…</Text>
+              </View>
+            ) : searchError ? (
+              <View style={styles.searchState}>
+                <MaterialCommunityIcons name="cloud-alert" size={42} color={theme.colors.danger} />
+                <Text style={[styles.stateTitle, { color: theme.colors.text }]}>Couldn’t search</Text>
+                <Text style={[styles.stateText, { color: theme.colors.textSecondary }]}>{searchError}</Text>
+              </View>
+            ) : searchResults.length > 0 ? (
               <FlatList
                 data={searchResults}
                 renderItem={renderSearchResult}
                 keyExtractor={(item) => item.id.toString()}
-                style={styles.searchResultsList}
-                showsVerticalScrollIndicator={true}
-                scrollIndicatorInsets={{ right: 1 }}
+                contentContainerStyle={styles.resultsList}
+                showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
-                removeClippedSubviews={true}
-                maxToRenderPerBatch={10}
-                windowSize={10}
-                getItemLayout={(data, index) => ({
-                  length: 60, // Approximate height of each item
-                  offset: 60 * index,
-                  index,
-                })}
                 ListFooterComponent={
                   showingLimitedResults ? (
-                    <View style={styles.searchResultsFooter}>
-                      <Text style={[styles.searchResultsFooterText, { color: theme.colors.placeholder }]}>
-                        ••• More results available •••
-                      </Text>
-                    </View>
+                    <Text style={[styles.resultsHint, { color: theme.colors.placeholder }]}>
+                      Refine your search to narrow down the remaining results.
+                    </Text>
                   ) : null
                 }
               />
-            </>
-          ) : searchQuery.length > 0 ? (
-            <View style={styles.searchNoResults}>
-              <Text style={[styles.searchNoResultsText, { color: theme.colors.placeholder }]}>
-                No transactions found for "{searchQuery}"
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      )}
-
-      {/* Search Overlay - to close search when clicking outside */}
-      {searchVisible && (
-        <TouchableOpacity
-          style={styles.searchOverlay}
-          onPress={handleSearchClose}
-          activeOpacity={1}
-        />
-      )}
+            ) : searchQuery ? (
+              <View style={styles.searchState}>
+                <MaterialCommunityIcons name="text-search" size={44} color={theme.colors.placeholder} />
+                <Text style={[styles.stateTitle, { color: theme.colors.text }]}>No matches yet</Text>
+                <Text style={[styles.stateText, { color: theme.colors.textSecondary }]}>
+                  Try a merchant, category, note, or a different keyword.
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.searchState}>
+                <View style={[styles.searchHeroIcon, { backgroundColor: theme.colors.primaryContainer }]}>
+                  <MaterialCommunityIcons name="magnify" size={34} color={theme.colors.primary} />
+                </View>
+                <Text style={[styles.stateTitle, { color: theme.colors.text }]}>What are you looking for?</Text>
+                <Text style={[styles.stateText, { color: theme.colors.textSecondary }]}>
+                  Search by merchant, note, category, or amount. Select a result to jump straight to it.
+                </Text>
+              </View>
+            )}
+          </View>
+        </SafeAreaView>
+      </Modal>
 
       <InsightsSheet isVisible={insightsVisible} onClose={() => setInsightsVisible(false)} />
-      {/* Side Drawer */}
-      {drawerVisible && (
-        <View style={styles.drawerOverlay}>
-          <View style={[styles.drawer, { backgroundColor: theme.colors.surface }]}>
-            <View style={styles.drawerHeader}>
-              <Text style={[styles.drawerTitle, { color: theme.colors.text }]}>Frugify</Text>
-              <TouchableOpacity 
-                onPress={() => setDrawerVisible(false)}
-                style={styles.closeButton}
-              >
-                <MaterialCommunityIcons name="close" size={24} color={theme.colors.text} />
-              </TouchableOpacity>
-            </View>
-            
-            <ScrollView>
-              <TouchableOpacity 
-                style={styles.drawerItem}
-                onPress={() => {
-                  navigation.navigate('Home');
-                  setDrawerVisible(false);
-                }}
-              >
-                <MaterialCommunityIcons name="view-dashboard" size={22} color={theme.colors.text} style={styles.drawerIcon} />
-                <Text style={[styles.drawerItemText, { color: theme.colors.text }]}>Dashboard</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={styles.drawerItem}
-                onPress={() => {
-                  navigation.navigate('Budget');
-                  setDrawerVisible(false);
-                }}
-              >
-                <MaterialCommunityIcons name="wallet" size={22} color={theme.colors.text} style={styles.drawerIcon} />
-                <Text style={[styles.drawerItemText, { color: theme.colors.text }]}>Budget</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={styles.drawerItem}
-                onPress={() => {
-                  navigation.navigate('Settings');
-                  setDrawerVisible(false);
-                }}
-              >
-                <MaterialCommunityIcons name="cog" size={22} color={theme.colors.text} style={styles.drawerIcon} />
-                <Text style={[styles.drawerItemText, { color: theme.colors.text }]}>Settings</Text>
-              </TouchableOpacity>
-
-              {/* Logout Button */}
-              <TouchableOpacity 
-                style={styles.drawerItem}
-                onPress={async () => {
-                  await logout(); 
-                  setDrawerVisible(false);
-                }}
-              >
-                <MaterialCommunityIcons name="logout" size={22} color={theme.colors.text} style={styles.drawerIcon} />
-                <Text style={[styles.drawerItemText, { color: theme.colors.text }]}>Logout</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-          
-          <TouchableOpacity
-            style={styles.drawerOutside}
-            onPress={() => setDrawerVisible(false)}
-          />
-        </View>
-      )}
     </>
   );
 }
 
 const styles = StyleSheet.create({
   header: {
+    minHeight: 76,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 10,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 16,
-    // backgroundColor: 'white', // Theme controlled
-    shadowColor: '#000', // Keep or make theme-dependent
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1, // Keep or make theme-dependent
-    shadowRadius: 1,
-    elevation: 2,
+    justifyContent: 'space-between',
     zIndex: 10,
   },
-  leftContainer: {
+  detailHeader: {
+    minHeight: 102,
+    justifyContent: 'flex-start',
+  },
+  brandContainer: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
   },
-  rightContainer: {
+  brandName: {
+    fontSize: 22,
+    lineHeight: 24,
+    fontWeight: '800',
+    letterSpacing: -0.8,
+  },
+  brandTagline: {
+    fontSize: 10,
+    lineHeight: 14,
+    marginTop: 1,
+  },
+  actions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 5,
   },
-  title: { // Text color is theme controlled
-    fontSize: 18,
-    fontWeight: '600',
-    marginLeft: 10,
-  },
-  iconButton: { // Icon color is theme controlled
-    padding: 8,
-  },
-  // Search styles
-  searchContainer: {
-    padding: 16,
-    paddingTop: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 1,
-    elevation: 2,
-    zIndex: 9,
-  },
-  searchInputContainer: {
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+  },
+  backButton: {
+    marginRight: 14,
+  },
+  titleCopy: {
+    flex: 1,
+  },
+  screenEyebrow: {
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: '800',
+    letterSpacing: 1.7,
+    marginBottom: 2,
+  },
+  screenTitle: {
+    fontSize: 29,
+    lineHeight: 35,
+    fontWeight: '800',
+    letterSpacing: -0.9,
+  },
+  screenSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 2,
+  },
+  searchScreen: {
+    flex: 1,
+  },
+  searchHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+  },
+  searchInputShell: {
+    flex: 1,
+    height: 52,
+    borderRadius: 18,
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    height: 40,
-  },
-  searchIcon: {
-    marginRight: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 15,
+    gap: 9,
   },
   searchInput: {
     flex: 1,
-    fontSize: 16,
-    height: '100%',
+    fontSize: 15,
+    paddingVertical: 0,
   },
-  searchCloseButton: {
-    padding: 4,
-    marginLeft: 8,
+  cancelText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
-  searchResultsContainer: {
-    maxHeight: 350, // Increased height to show more results
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 3,
-    zIndex: 8,
-    borderBottomLeftRadius: 8,
-    borderBottomRightRadius: 8,
+  searchBody: {
+    flex: 1,
+    paddingHorizontal: 18,
+    paddingTop: 16,
   },
-  searchResultsHeader: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E0E0E0',
-  },
-  searchResultsCount: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  searchResultsNote: {
-    fontSize: 11,
-    fontStyle: 'italic',
-    marginTop: 2,
-  },
-  searchResultsList: {
-    maxHeight: 280, // Adjusted to account for header
-    flexGrow: 1,
-  },
-  searchResultsFooter: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E0E0E0',
-  },
-  searchResultsFooterText: {
-    fontSize: 11,
-    fontStyle: 'italic',
-  },
-  searchResultItem: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  searchResultContent: {
+  searchTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: 16,
   },
-  searchResultLeft: {
-    flex: 1,
-    marginRight: 12,
+  searchTitle: {
+    fontSize: 23,
+    lineHeight: 29,
+    fontWeight: '800',
+    letterSpacing: -0.5,
   },
-  searchResultDescription: {
-    fontSize: 16,
-    fontWeight: '500',
-    marginBottom: 4,
-  },
-  searchResultCategory: {
+  searchCount: {
     fontSize: 12,
   },
-  searchResultAmount: {
-    fontSize: 16,
-    fontWeight: '600',
+  resultsList: {
+    paddingBottom: 30,
   },
-  searchLoadingContainer: {
+  resultItem: {
+    borderRadius: 19,
+    borderWidth: 1,
+    padding: 13,
     flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  resultIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+    marginRight: 12,
   },
-  searchLoadingText: {
-    marginLeft: 8,
-    fontSize: 14,
-  },
-  searchNoResults: {
-    padding: 20,
-    alignItems: 'center',
-  },
-  searchNoResultsText: {
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  searchOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'transparent',
-    zIndex: 7,
-  },
-  drawerOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: 'row',
-    zIndex: 1000,
-  },
-  drawer: { // Background color is theme controlled
-    width: 250,
-    // backgroundColor: 'white', // Theme controlled
-    height: '100%',
-    shadowColor: '#000', // Keep or make theme-dependent
-    shadowOffset: { width: 2, height: 0 },
-    shadowOpacity: 0.2, // Keep or make theme-dependent
-    shadowRadius: 5,
-    elevation: 5,
-    padding: 16,
-    zIndex: 1001,
-  },
-  drawerOutside: {
+  resultCopy: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)', // Consider making this theme-dependent if needed
+    marginRight: 10,
   },
-  drawerHeader: { // Text color is theme controlled
-    marginTop: 30,
-    marginBottom: 20,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  resultDescription: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  resultMeta: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 3,
+  },
+  resultAmountWrap: {
+    alignItems: 'flex-end',
+    gap: 3,
+  },
+  resultAmount: {
+    fontSize: 14,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  searchState: {
+    flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 35,
+    paddingBottom: 90,
   },
-  drawerTitle: { // Text color is theme controlled
+  searchHeroIcon: {
+    width: 74,
+    height: 74,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 22,
+  },
+  stateTitle: {
     fontSize: 20,
-    fontWeight: '600',
+    lineHeight: 27,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+    textAlign: 'center',
+    marginTop: 16,
   },
-  closeButton: { // Icon color is theme controlled
-    padding: 8,
+  stateText: {
+    fontSize: 14,
+    lineHeight: 21,
+    textAlign: 'center',
+    marginTop: 9,
   },
-  drawerItem: { // Icon and text color are theme controlled
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 15, 
-    paddingHorizontal: 12,
-    borderRadius: 6,
-    marginBottom: 8, 
+  resultsHint: {
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: 'center',
+    padding: 18,
   },
-  drawerIcon: { // Icon color is theme controlled
-    marginRight: 15,
-  },
-  drawerItemText: { // Text color is theme controlled
-    fontSize: 16,
-    fontWeight: '500',
+  pressed: {
+    opacity: 0.65,
   },
 });

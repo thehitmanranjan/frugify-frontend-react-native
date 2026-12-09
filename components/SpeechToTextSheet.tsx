@@ -1,9 +1,19 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal, ActivityIndicator, TextInput } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import SpeechToTextMic from './SpeechToTextMic';
 import { useCreateTransactionFromSpeech } from '../hooks/useCreateTransactionFromSpeech';
 import { useTheme } from '../contexts/ThemeContext';
+import { AppButton, ErrorBanner, SheetHeader } from './ui';
 
 interface SpeechToTextSheetProps {
   isVisible: boolean;
@@ -14,7 +24,7 @@ export default function SpeechToTextSheet({ isVisible, onClose }: SpeechToTextSh
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
   const createTransactionFromSpeech = useCreateTransactionFromSpeech();
-  const { theme, isDarkMode } = useTheme();
+  const { theme } = useTheme();
 
   const handleContinue = async () => {
     if (!transcript.trim()) return;
@@ -31,43 +41,95 @@ export default function SpeechToTextSheet({ isVisible, onClose }: SpeechToTextSh
   return (
     <Modal
       visible={isVisible}
-      transparent={true}
+      transparent
       animationType="slide"
+      statusBarTranslucent
       onRequestClose={onClose}
     >
-      <View style={styles.modalContainer}>
-        <View style={[styles.sheetContainer, { backgroundColor: theme.colors.surface }]}>
-          <View style={styles.header}>
-            <Text style={[styles.title, { color: theme.colors.text }]}>Frugify Command</Text>
-            <TouchableOpacity onPress={onClose}>
-              <MaterialIcons name="close" size={24} color={theme.colors.text} />
-            </TouchableOpacity>
-          </View>
-          <View style={styles.content}>
-            <SpeechToTextMic onTranscription={setTranscript} />
-            <Text style={[styles.transcriptLabel, { color: theme.colors.text }]}>Command:</Text>
-            <View style={[styles.transcriptBox, { backgroundColor: isDarkMode ? '#23272e' : '#f5f5f5' }]}>
-              <TextInput
-                style={[styles.transcriptText, { color: theme.colors.text }]}
-                value={transcript}
-                onChangeText={setTranscript}
-                placeholder="Eg: I went to McDonald's to eat Mc Veggie Burger worth ₹250..."
-                placeholderTextColor={theme.colors.placeholder}
-                multiline
-                editable
+      <SafeAreaView
+        edges={['top']}
+        style={[styles.modalContainer, { backgroundColor: theme.colors.backdrop }]}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.keyboardContainer}
+        >
+          <SafeAreaView
+            edges={['bottom']}
+            style={[styles.sheetContainer, { backgroundColor: theme.colors.surface }]}
+          >
+            <ScrollView
+              style={styles.sheetScroll}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.contentContainer}
+            >
+              <SheetHeader
+                title="Frugify Command"
+                subtitle="Speak naturally. We’ll turn it into a transaction."
+                onClose={onClose}
               />
-            </View>
-            {error ? <Text style={{ color: theme.colors.error || 'red', marginTop: 8 }}>{error}</Text> : null}
-          </View>
-          <TouchableOpacity style={[styles.continueButton, { backgroundColor: theme.colors.primary }]} onPress={handleContinue} disabled={createTransactionFromSpeech.isPending}>
-            {createTransactionFromSpeech.isPending ? (
-              <ActivityIndicator color={theme.colors.onPrimary || '#fff'} />
-            ) : (
-              <MaterialIcons name="arrow-forward" size={28} color={theme.colors.onPrimary || '#fff'} />
-            )}
-          </TouchableOpacity>
-        </View>
-      </View>
+
+              <View style={[styles.voiceCard, { backgroundColor: theme.colors.primaryContainer }]}>
+                <Text style={[styles.voiceTitle, { color: theme.colors.onPrimaryContainer }]}>
+                  Tell us what you spent
+                </Text>
+                <Text style={[styles.voiceDescription, { color: theme.colors.onPrimaryContainer }]}>
+                  Include the amount, merchant, and category if you know them.
+                </Text>
+                <View style={styles.micContainer}>
+                  <SpeechToTextMic
+                    onTranscription={setTranscript}
+                    size={30}
+                    backgroundColor={theme.colors.primary}
+                  />
+                </View>
+                <Text style={[styles.voiceHint, { color: theme.colors.onPrimaryContainer }]}>
+                  Tap to start · tap again to stop
+                </Text>
+              </View>
+
+              <View style={styles.transcriptLabelRow}>
+                <Text style={[styles.transcriptLabel, { color: theme.colors.text }]}>Your command</Text>
+                <Text style={[styles.editableLabel, { color: theme.colors.textSecondary }]}>Editable</Text>
+              </View>
+              <View
+                style={[
+                  styles.transcriptBox,
+                  {
+                    backgroundColor: theme.colors.surfaceVariant,
+                    borderColor: theme.colors.outline,
+                  },
+                ]}
+              >
+                <TextInput
+                  style={[styles.transcriptText, { color: theme.colors.text }]}
+                  value={transcript}
+                  onChangeText={setTranscript}
+                  placeholder="For example: I spent ₹250 on a McVeggie burger at McDonald’s."
+                  placeholderTextColor={theme.colors.placeholder}
+                  selectionColor={theme.colors.primary}
+                  multiline
+                  editable
+                  textAlignVertical="top"
+                  accessibilityLabel="Transaction command"
+                />
+              </View>
+
+              {!!error && <ErrorBanner message={error} style={styles.errorBanner} />}
+
+              <AppButton
+                label="Create transaction"
+                icon="arrow-right"
+                onPress={handleContinue}
+                loading={createTransactionFromSpeech.isPending}
+                disabled={!transcript.trim()}
+                style={styles.continueButton}
+              />
+            </ScrollView>
+          </SafeAreaView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
     </Modal>
   );
 }
@@ -75,53 +137,104 @@ export default function SpeechToTextSheet({ isVisible, onClose }: SpeechToTextSh
 const styles = StyleSheet.create({
   modalContainer: {
     flex: 1,
+  },
+  keyboardContainer: {
+    flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.4)',
   },
   sheetContainer: {
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    minHeight: 220,
-    padding: 20,
+    width: '100%',
+    maxWidth: 520,
+    maxHeight: '94%',
+    alignSelf: 'center',
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    paddingTop: 12,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  sheetScroll: {
+    width: '100%',
+    flexShrink: 1,
+  },
+  contentContainer: {
+    paddingHorizontal: 22,
+    paddingBottom: 22,
+  },
+  voiceCard: {
+    borderRadius: 24,
+    paddingHorizontal: 20,
+    paddingVertical: 22,
     alignItems: 'center',
-    marginBottom: 20,
   },
-  title: {
-    fontSize: 20,
+  voiceTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    textAlign: 'center',
+  },
+  voiceDescription: {
+    marginTop: 6,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    opacity: 0.82,
+    maxWidth: 300,
+  },
+  micContainer: {
+    minHeight: 74,
+    marginTop: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceHint: {
+    marginTop: 8,
+    fontSize: 12,
+    lineHeight: 17,
     fontWeight: '600',
+    opacity: 0.72,
   },
-  content: {
+  transcriptLabelRow: {
+    marginTop: 24,
+    marginBottom: 9,
+    marginHorizontal: 2,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
   transcriptLabel: {
-    marginTop: 20,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  editableLabel: {
+    fontSize: 12,
+    lineHeight: 17,
     fontWeight: '500',
-    color: '#333',
-    alignSelf: 'flex-start',
   },
   transcriptBox: {
-    minHeight: 60,
+    minHeight: 126,
+    maxHeight: 190,
     width: '100%',
-    borderRadius: 8,
-    padding: 12,
-    marginTop: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   transcriptText: {
+    flex: 1,
+    minHeight: 96,
+    maxHeight: 160,
+    padding: 0,
     fontSize: 16,
+    lineHeight: 23,
   },
-  transcriptPlaceholder: {
-    color: '#aaa',
-    fontStyle: 'italic',
+  errorBanner: {
+    marginTop: 16,
+    marginBottom: 0,
   },
   continueButton: {
-    marginTop: 24,
-    alignSelf: 'flex-end',
-    borderRadius: 24,
-    padding: 12,
-    elevation: 2,
+    marginTop: 20,
+    borderRadius: 18,
   },
 });

@@ -1,69 +1,85 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { TimeRange } from '../lib/date-utils';
 import { useDate } from '../contexts/DateContext';
-import { useTheme } from '../contexts/ThemeContext'; // Import useTheme
+import { useTheme } from '../contexts/ThemeContext';
 
-interface TimeRangeSelectorProps {
-  style?: any;
-}
-
-export default function TimeRangeSelector({ style }: TimeRangeSelectorProps) {
+export default function TimeRangeSelector({ style }: { style?: any }) {
   const { timeRange, setTimeRange } = useDate();
-  const { theme } = useTheme(); // Use theme from context
-
+  const { theme } = useTheme();
   const ranges: { key: TimeRange; label: string }[] = [
-    { key: "day", label: "Day" },
-    { key: "week", label: "Week" },
-    { key: "month", label: "Month" },
-    { key: "year", label: "Year" },
+    { key: 'day', label: 'Day' },
+    { key: 'week', label: 'Week' },
+    { key: 'month', label: 'Month' },
+    { key: 'year', label: 'Year' },
   ];
 
   return (
-    <View style={[styles.container, style, { borderBottomColor: theme.colors.placeholder, backgroundColor: theme.colors.surface }]}>
-      {ranges.map((range) => (
-        <TouchableOpacity
-          key={range.key}
-          style={[
-            styles.rangeButton,
-            timeRange === range.key && styles.activeRangeButton,
-            timeRange === range.key && { borderBottomColor: theme.colors.primary }
-          ]}
-          onPress={() => setTimeRange(range.key)}
-        >
-          <Text 
-            style={[
-              styles.rangeText,
-              { color: theme.colors.placeholder },
-              timeRange === range.key && styles.activeRangeText,
-              timeRange === range.key && { color: theme.colors.primary }
+    <View
+      accessibilityRole="tablist"
+      style={[styles.container, style, { backgroundColor: theme.colors.surfaceVariant }]}
+    >
+      {ranges.map((range) => {
+        const active = timeRange === range.key;
+        return (
+          <Pressable
+            key={range.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={`Show ${range.label.toLowerCase()} summary`}
+            style={({ pressed }) => [
+              styles.rangeButton,
+              active && [styles.activeRangeButton, { backgroundColor: theme.colors.surface, shadowColor: theme.colors.text }],
+              pressed && !active && styles.pressed,
             ]}
+            onPress={() => setTimeRange(range.key)}
           >
-            {range.label}
-          </Text>
-        </TouchableOpacity>
-      ))}
+            <Text
+              style={[
+                styles.rangeText,
+                { color: active ? theme.colors.primary : theme.colors.textSecondary },
+                active && styles.activeRangeText,
+              ]}
+            >
+              {range.label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { // Base container style, background and border color will be overridden by theme
+  container: {
     flexDirection: 'row',
-    borderBottomWidth: 1,
+    marginHorizontal: 20,
+    marginBottom: 14,
+    padding: 5,
+    borderRadius: 17,
   },
-  rangeButton: { // Base button style
+  rangeButton: {
     flex: 1,
+    minHeight: 42,
+    borderRadius: 13,
     alignItems: 'center',
-    paddingVertical: 12,
+    justifyContent: 'center',
   },
-  activeRangeButton: { // Border color will be overridden by theme
-    borderBottomWidth: 2,
+  activeRangeButton: {
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.07,
+    shadowRadius: 5,
+    elevation: 2,
   },
-  rangeText: { // Text color will be overridden by theme
-    fontSize: 14,
-  },
-  activeRangeText: { // Text color will be overridden by theme
+  rangeText: {
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: '500',
-  }
+  },
+  activeRangeText: {
+    fontWeight: '800',
+  },
+  pressed: {
+    opacity: 0.55,
+  },
 });

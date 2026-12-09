@@ -1,215 +1,165 @@
 import React from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, useWindowDimensions, TouchableOpacity } from 'react-native';
-import { PieChart } from 'react-native-chart-kit';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useSummary } from '../hooks/useTransactions';
+import { Circle, Svg } from 'react-native-svg';
+import { useNavigation } from '@react-navigation/native';
+import { StackNavigationProp } from '@react-navigation/stack';
 import { useCombinedSummary } from '../hooks/useCombinedTransactions';
 import { useDate } from '../contexts/DateContext';
-import { getQueryTimeFormat, getProRataBudget } from '../lib/date-utils';
+import { getProRataBudget, getQueryTimeFormat } from '../lib/date-utils';
 import { formatCurrency } from '../lib/formatters';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLocalBudgets } from '../hooks/useBudgets';
-import { useNavigation } from '@react-navigation/native';
-import { StackNavigationProp } from '@react-navigation/stack';
 import { RootStackParamList } from '../App';
+
+const RING_SIZE = 106;
+const STROKE_WIDTH = 9;
+const RADIUS = (RING_SIZE - STROKE_WIDTH) / 2;
+const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 export default function BudgetSummary() {
   const { timeRange, startDate, endDate } = useDate();
+  const { theme } = useTheme();
+  const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
   const startDateStr = getQueryTimeFormat(startDate);
   const endDateStr = getQueryTimeFormat(endDate);
+  const { data: summary, isLoading, isError } = useCombinedSummary(timeRange, startDateStr, endDateStr);
 
-  const { data: summary, isLoading, isError, error } = useCombinedSummary(
-    timeRange,
-    startDateStr,
-    endDateStr
-  );
-
-  // Log request for debugging
-  console.log(`Fetching summary data for ${timeRange} from ${startDateStr} to ${endDateStr}`);
-
-  const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
-
-  const { width: screenWidth } = useWindowDimensions(); //This  concept is called property renaming during destructuring
-  const { theme } = useTheme();
-
-  // Fetch local budgets for the selected date's month to check if an overall budget exists
   const month = startDate.getMonth() + 1;
   const year = startDate.getFullYear();
   const { data: budgets } = useLocalBudgets(month, year);
-
-  // Get monthly summary to compute the pro-rata budget
   const monthStartStr = getQueryTimeFormat(new Date(year, month - 1, 1));
   const monthEndStr = getQueryTimeFormat(new Date(year, month, 0));
   const { data: monthlySummary } = useCombinedSummary('month', monthStartStr, monthEndStr);
 
-  // Balance calculation
-  let displayBalance = 0;
-  let hasOverallBudget = false;
-
-  if (summary) {
-    const overallBudget = budgets?.find(b => b.categoryId === null);
-    if (overallBudget) {
-      hasOverallBudget = true;
-      const totalMonthExpense = monthlySummary?.expense || 0;
-      const currentTimeframeExpense = summary?.expense || 0;
-      const computedBudget = getProRataBudget(overallBudget.amount, timeRange, startDate, totalMonthExpense, currentTimeframeExpense);
-      
-      displayBalance = computedBudget - summary.expense;
-    }
-  }
-
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#2196F3" />
-        <Text style={styles.loadingText}>Loading summary...</Text>
+      <View style={[styles.hero, styles.loadingHero, { backgroundColor: theme.colors.hero }]}>
+        <ActivityIndicator color={theme.colors.heroAccent} />
+        <Text style={[styles.loadingText, { color: theme.colors.heroMuted }]}>Bringing your money into focus…</Text>
       </View>
     );
   }
 
   if (isError) {
-    console.error('Error loading budget summary:', error);
     return (
-      <View style={styles.container}>
-        <View style={styles.errorContainer}>
-          <MaterialCommunityIcons name="alert-circle" size={40} color="#F44336" />
-          <Text style={styles.errorText}>
-            There was a problem loading your data.
-          </Text>
-          <Text style={styles.errorSubText}>
-            Please check your connection and try again.
-          </Text>
+      <View style={[styles.errorCard, { backgroundColor: theme.colors.dangerSoft, borderColor: theme.colors.danger }]}>
+        <MaterialCommunityIcons name="cloud-alert" size={28} color={theme.colors.danger} />
+        <View style={styles.errorCopy}>
+          <Text style={[styles.errorTitle, { color: theme.colors.text }]}>Summary unavailable</Text>
+          <Text style={[styles.errorText, { color: theme.colors.textSecondary }]}>Your saved activity is still here. Check your connection and sync again.</Text>
         </View>
       </View>
     );
   }
 
-  if (!summary || !summary.categoryData || summary.categoryData.length === 0) {
-    return (
-      <View style={styles.container}>
-        <View style={styles.centerContent}>
-          {hasOverallBudget ? (
-            <>
-              <Text style={[styles.balanceLabel, { color: theme.colors.placeholder }]}>Balance</Text>
-              <Text style={[styles.balanceValue, { color: displayBalance < 0 ? '#F44336' : theme.colors.text }]}>
-                {formatCurrency(displayBalance)}
-              </Text>
-            </>
-          ) : (
-            <TouchableOpacity onPress={() => navigation.navigate('Budget')} style={{ alignItems: 'center', paddingVertical: 10 }}>
-              <MaterialCommunityIcons name="bullseye" size={24} color={theme.colors.placeholder} style={{ marginBottom: 4 }} />
-              <Text style={[styles.balanceLabel, { color: theme.colors.placeholder, textAlign: 'center', paddingHorizontal: 16 }]}>Set a budget first to track balance</Text>
-            </TouchableOpacity>
-          )}
-          <View style={styles.summaryRow}>
-            <View style={styles.summaryItem}>
-              <Text style={styles.summaryLabel}>Income</Text>
-              <Text style={[styles.summaryValue, styles.incomeText]}>
-                {formatCurrency(summary?.income || 0)}
-              </Text>
-            </View>
-            <View style={styles.summaryItem}>
-              <Text style={styles.summaryLabel}>Expense</Text>
-              <Text style={[styles.summaryValue, styles.expenseText]}>
-                {formatCurrency(summary?.expense || 0)}
-              </Text>
-            </View>
-          </View>
-        </View>
-      </View>
-    );
-  }
-
-  // Filter out expense categories for the chart
-  const expenseCategories = summary.categoryData.filter(
-    (cat) => cat.type === "expense" && cat.amount > 0
-  );
-
-  // Only show the chart if there are expense categories
-  const showChart = expenseCategories.length > 0;
-
-  // Prepare data for the pie chart
-  const chartData = expenseCategories.map((category) => ({
-    name: category.name,
-    amount: category.amount,
-    color: category.color,
-    legendFontColor: theme.colors.text, // Use theme color
-    legendFontSize: 12
-  }));
+  const income = summary?.income || 0;
+  const expense = summary?.expense || 0;
+  const overallBudget = budgets?.find((budget) => budget.categoryId === null);
+  const computedBudget = overallBudget
+    ? getProRataBudget(overallBudget.amount, timeRange, startDate, monthlySummary?.expense || 0, expense)
+    : 0;
+  const balance = overallBudget ? computedBudget - expense : income - expense;
+  const progressBase = overallBudget ? computedBudget : income;
+  const rawProgress = progressBase > 0 ? expense / progressBase : expense > 0 ? 1 : 0;
+  const progress = Math.max(0, Math.min(rawProgress, 1));
+  const spentPercentage = Math.round(rawProgress * 100);
+  const periodLabels = { day: 'TODAY', week: 'THIS WEEK', month: 'THIS MONTH', year: 'THIS YEAR' };
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.surface }]}> 
-      {showChart ? (
-        <View>
-          <PieChart
-            data={chartData}
-            width={screenWidth}
-            height={330}
-            chartConfig={{
-              backgroundColor: theme.colors.surface,
-              backgroundGradientFrom: theme.colors.surface,
-              backgroundGradientTo: theme.colors.surface,
-              color: (opacity = 1) => theme.colors.text,
-              labelColor: (opacity = 1) => theme.colors.text,
-            }}
-            accessor="amount"
-            backgroundColor="transparent"
-            paddingLeft="0"
-            center={[screenWidth / 4, 0]}
-            absolute={false}
-            hasLegend={false}
-          />
-          {/* Center hole for doughnut effect */}
-          <View style={[styles.doughnutHole, {
-            top: 165 - 75,
-            left: screenWidth / 2 - 75,
-            backgroundColor: theme.colors.surface,
-          }]} />
-          {/* Centered Balance in Doughnut */}
-          <View style={[
-            styles.centerContent,
-            {
-              width: 150,
-              height: 150,
-              top: 165 - 75,
-              left: screenWidth / 2 - 75,
-              position: 'absolute',
-              zIndex: 11,
-            },
-          ]} pointerEvents="box-none">
-            {hasOverallBudget ? (
-              <View pointerEvents="none" style={{ alignItems: 'center' }}>
-                <Text style={[styles.balanceLabel, { color: theme.colors.placeholder } ]}>Balance</Text>
-                <Text style={[styles.balanceValue, { color: displayBalance < 0 ? '#F44336' : theme.colors.text } ]}>{formatCurrency(displayBalance)}</Text>
-              </View>
-            ) : (
-              <TouchableOpacity onPress={() => navigation.navigate('Budget')} style={{ alignItems: 'center', padding: 10 }}>
-                <MaterialCommunityIcons name="bullseye" size={24} color={theme.colors.placeholder} style={{ marginBottom: 4 }} />
-                <Text style={[styles.balanceLabel, { color: theme.colors.placeholder, textAlign: 'center', paddingHorizontal: 4, fontSize: 10 } ]}>Set a budget first</Text>
-              </TouchableOpacity>
-            )}
+    <View style={styles.wrapper}>
+      <View style={[styles.hero, { backgroundColor: theme.colors.hero, shadowColor: theme.colors.hero }]}>
+        <View style={[styles.heroOrb, { backgroundColor: theme.colors.heroAccent }]} />
+        <View style={[styles.heroRing, { borderColor: theme.colors.heroAccent }]} />
+        <View style={styles.heroTopRow}>
+          <View style={styles.periodRow}>
+            <View style={[styles.liveDot, { backgroundColor: theme.colors.heroAccent }]} />
+            <Text style={[styles.periodLabel, { color: theme.colors.heroAccent }]}>{periodLabels[timeRange]}</Text>
           </View>
+          <Pressable
+            onPress={() => navigation.navigate('Budget')}
+            accessibilityRole="button"
+            accessibilityLabel={overallBudget ? 'Manage budget' : 'Set up budget'}
+            style={({ pressed }) => [styles.manageButton, pressed && styles.pressed]}
+          >
+            <Text style={[styles.manageText, { color: theme.colors.heroText }]}>{overallBudget ? 'Manage' : 'Set budget'}</Text>
+            <MaterialCommunityIcons name="arrow-top-right" size={15} color={theme.colors.heroText} />
+          </Pressable>
         </View>
-      ) : (
-        <View style={styles.noDataContainer}>
-          <Text style={[styles.noDataText, { color: theme.colors.text }]}>No expense data for this period</Text>
-        </View>
-      )}
 
-      {/* Modern Income & Expense Card Row */}
-      <View style={styles.summaryCardRow}>
-        <View style={[styles.summaryCard, { backgroundColor: '#E8F5E9' }]}> 
-          <MaterialCommunityIcons name="arrow-down-bold-circle" size={28} color="#4CAF50" style={{ marginRight: 8 }} />
-          <View>
-            <Text style={[styles.cardLabel, { color: '#388E3C' }]}>Income</Text>
-            <Text style={[styles.cardValue, { color: '#388E3C' }]} numberOfLines={1} ellipsizeMode="tail">{formatCurrency(summary.income)}</Text>
+        <View style={styles.balanceRow}>
+          <View style={styles.balanceCopy}>
+            <Text style={[styles.balanceLabel, { color: theme.colors.heroMuted }]}>
+              {overallBudget ? 'Available to spend' : 'Net balance'}
+            </Text>
+            <Text
+              style={[styles.balanceValue, { color: balance < 0 ? '#FFC0C3' : theme.colors.heroText }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+            >
+              {formatCurrency(balance)}
+            </Text>
+            <Text style={[styles.balanceHint, { color: theme.colors.heroMuted }]} numberOfLines={2}>
+              {overallBudget
+                ? `${formatCurrency(expense)} spent of ${formatCurrency(computedBudget)}`
+                : 'Income minus expenses for this period'}
+            </Text>
+          </View>
+
+          <View style={styles.ringWrap}>
+            <Svg width={RING_SIZE} height={RING_SIZE}>
+              <Circle
+                cx={RING_SIZE / 2}
+                cy={RING_SIZE / 2}
+                r={RADIUS}
+                stroke="rgba(255,255,255,0.13)"
+                strokeWidth={STROKE_WIDTH}
+                fill="transparent"
+              />
+              <Circle
+                cx={RING_SIZE / 2}
+                cy={RING_SIZE / 2}
+                r={RADIUS}
+                stroke={rawProgress >= 1 ? '#FFC0C3' : theme.colors.heroAccent}
+                strokeWidth={STROKE_WIDTH}
+                strokeLinecap="round"
+                fill="transparent"
+                strokeDasharray={`${CIRCUMFERENCE} ${CIRCUMFERENCE}`}
+                strokeDashoffset={CIRCUMFERENCE * (1 - progress)}
+                rotation="-90"
+                origin={`${RING_SIZE / 2}, ${RING_SIZE / 2}`}
+              />
+            </Svg>
+            <View style={styles.ringCenter}>
+              <Text style={[styles.ringValue, { color: theme.colors.heroText }]}>{spentPercentage}%</Text>
+              <Text style={[styles.ringLabel, { color: theme.colors.heroMuted }]}>spent</Text>
+            </View>
           </View>
         </View>
-        <View style={[styles.summaryCard, { backgroundColor: '#FFEBEE' }]}> 
-          <MaterialCommunityIcons name="arrow-up-bold-circle" size={28} color="#F44336" style={{ marginRight: 8 }} />
-          <View>
-            <Text style={[styles.cardLabel, { color: '#C62828' }]}>Expense</Text>
-            <Text style={[styles.cardValue, { color: '#C62828' }]} numberOfLines={1} ellipsizeMode="tail">{formatCurrency(summary.expense)}</Text>
+
+        <View style={styles.statsRow}>
+          <View style={styles.statCard}>
+            <View style={[styles.statIcon, { backgroundColor: 'rgba(196,236,174,0.13)' }]}>
+              <MaterialCommunityIcons name="arrow-down-left" size={18} color={theme.colors.heroAccent} />
+            </View>
+            <View style={styles.statCopy}>
+              <Text style={[styles.statLabel, { color: theme.colors.heroMuted }]}>Money in</Text>
+              <Text style={[styles.statValue, { color: theme.colors.heroText }]} numberOfLines={1} adjustsFontSizeToFit>
+                {formatCurrency(income)}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.statCard}>
+            <View style={[styles.statIcon, { backgroundColor: 'rgba(255,192,195,0.12)' }]}>
+              <MaterialCommunityIcons name="arrow-up-right" size={18} color="#FFC0C3" />
+            </View>
+            <View style={styles.statCopy}>
+              <Text style={[styles.statLabel, { color: theme.colors.heroMuted }]}>Money out</Text>
+              <Text style={[styles.statValue, { color: theme.colors.heroText }]} numberOfLines={1} adjustsFontSizeToFit>
+                {formatCurrency(expense)}
+              </Text>
+            </View>
           </View>
         </View>
       </View>
@@ -218,129 +168,190 @@ export default function BudgetSummary() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    paddingVertical: 0,
-    position: 'relative',
-    minHeight: 220,
+  wrapper: {
+    marginHorizontal: 20,
+    marginBottom: 16,
   },
-  loadingContainer: {
-    padding: 24,
-    justifyContent: 'center',
+  hero: {
+    borderRadius: 28,
+    padding: 21,
+    overflow: 'hidden',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.17,
+    shadowRadius: 22,
+    elevation: 6,
+  },
+  loadingHero: {
+    minHeight: 250,
     alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 20,
+    marginBottom: 16,
   },
   loadingText: {
-    marginTop: 16,
-    color: '#666',
-    fontSize: 16,
+    fontSize: 13,
+    marginTop: 14,
   },
-  errorContainer: {
-    padding: 24,
-    justifyContent: 'center',
+  heroOrb: {
+    position: 'absolute',
+    width: 210,
+    height: 210,
+    borderRadius: 105,
+    right: -105,
+    top: -65,
+    opacity: 0.07,
+  },
+  heroRing: {
+    position: 'absolute',
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    left: -65,
+    bottom: 35,
+    borderWidth: 1,
+    opacity: 0.09,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 8,
-    marginHorizontal: 16,
-    marginVertical: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
+    justifyContent: 'space-between',
+    marginBottom: 20,
   },
-  errorText: {
-    color: '#666',
-    fontSize: 16,
-    fontWeight: '500',
-    textAlign: 'center',
-    marginTop: 12,
-  },
-  errorSubText: {
-    color: '#888',
-    fontSize: 14,
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  centerContent: {
-    justifyContent: 'center',
+  periodRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 7,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  periodLabel: {
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
+  manageButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255,255,255,0.09)',
+  },
+  manageText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  balanceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  balanceCopy: {
+    flex: 1,
   },
   balanceLabel: {
-    fontSize: 14,
-    color: '#666',
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+    marginBottom: 5,
   },
   balanceValue: {
-    fontSize: 22,
-    fontWeight: 'bold',
+    fontSize: 35,
+    lineHeight: 43,
+    fontWeight: '800',
+    letterSpacing: -1.3,
+    fontVariant: ['tabular-nums'],
   },
-  summaryRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    marginTop: 4,
+  balanceHint: {
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 5,
   },
-  summaryItem: {
+  ringWrap: {
+    width: RING_SIZE,
+    height: RING_SIZE,
     alignItems: 'center',
-    marginHorizontal: 12,
-  },
-  summaryLabel: {
-    fontSize: 12,
-    color: '#666',
-  },
-  summaryValue: {
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  incomeText: {
-    color: '#4CAF50',
-  },
-  expenseText: {
-    color: '#F44336',
-  },
-  noDataContainer: {
-    height: 220,
     justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 10, // Add a small space from the top
   },
-  noDataText: {
-    color: '#666',
-    fontSize: 16,
-  },
-  doughnutHole: {
+  ringCenter: {
     position: 'absolute',
-    width: 150,
-    height: 150,
-    borderRadius: 75,
-    zIndex: 5,
-  },
-  summaryCardRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-evenly',
     alignItems: 'center',
-    marginTop: 0,
-    marginBottom: 8,
-    gap: 12,
   },
-  summaryCard: {
+  ringValue: {
+    fontSize: 21,
+    lineHeight: 25,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    fontVariant: ['tabular-nums'],
+  },
+  ringLabel: {
+    fontSize: 10,
+    marginTop: 1,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 22,
+  },
+  statCard: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 16,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    minWidth: 140,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    backgroundColor: '#fff',
+    gap: 9,
+    padding: 11,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.075)',
   },
-  cardLabel: {
-    fontSize: 13,
-    fontWeight: '500',
-    marginBottom: 2,
+  statIcon: {
+    width: 31,
+    height: 31,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  cardValue: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    maxWidth: 120,
+  statCopy: {
+    flex: 1,
+  },
+  statLabel: {
+    fontSize: 10,
+    lineHeight: 14,
+  },
+  statValue: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '700',
+    marginTop: 1,
+    fontVariant: ['tabular-nums'],
+  },
+  errorCard: {
+    marginHorizontal: 20,
+    marginBottom: 16,
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+  },
+  errorCopy: {
+    flex: 1,
+  },
+  errorTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  errorText: {
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 3,
+  },
+  pressed: {
+    opacity: 0.6,
   },
 });

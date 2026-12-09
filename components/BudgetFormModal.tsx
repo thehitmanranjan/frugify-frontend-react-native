@@ -1,38 +1,30 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  View,
+  Alert,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
-  Modal,
-  ScrollView,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
   TouchableWithoutFeedback,
-  Keyboard,
+  View,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
-import { useCategories, Category } from '../hooks/useCategories';
+import { useCategories } from '../hooks/useCategories';
 import { useLocalBudgets } from '../hooks/useBudgets';
+import CategoryIcon from './CategoryIcon';
+import { AppButton, SheetHeader } from './ui';
 
 interface BudgetFormModalProps {
   visible: boolean;
   onClose: () => void;
-  onSubmit: (data: {
-    amount: number;
-    month: number;
-    year: number;
-    categoryId: number | null;
-  }) => void;
-  initialData?: {
-    amount?: number;
-    month?: number;
-    year?: number;
-    categoryId?: number | null;
-  };
+  onSubmit: (data: { amount: number; month: number; year: number; categoryId: number | null }) => void;
+  initialData?: { amount?: number; month?: number; year?: number; categoryId?: number | null };
   isEditing?: boolean;
 }
 
@@ -41,50 +33,10 @@ const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-// Map backend icon names to valid MaterialCommunityIcons names
-const iconMap: Record<string, string> = {
-  activity: 'heart-pulse',
-  banknote: 'cash',
-  book: 'book-open-variant',
-  briefcase: 'briefcase',
-  'credit-card': 'credit-card',
-  film: 'movie',
-  gift: 'gift',
-  home: 'home',
-  map: 'map-marker',
-  'plus-circle': 'plus-circle',
-  'shopping-bag': 'shopping',
-  'trending-up': 'trending-up',
-  utensils: 'silverware-fork-knife',
-  shower: 'shower',
-  car: 'car',
-  'tshirt-crew': 'tshirt-crew',
-  cellphone: 'cellphone',
-  'hand-heart': 'hand-heart',
-  'account-group': 'account-group',
-  laptop: 'laptop',
-  hotel: 'bed',
-  'flower-tulip': 'flower-tulip',
-  flash: 'flash',
-};
-
-const resolveIcon = (name: string) => (iconMap[name] || name) as any;
-
-export default function BudgetFormModal({
-  visible,
-  onClose,
-  onSubmit,
-  initialData,
-  isEditing = false,
-}: BudgetFormModalProps) {
-  const { theme, isDarkMode } = useTheme();
+export default function BudgetFormModal({ visible, onClose, onSubmit, initialData, isEditing = false }: BudgetFormModalProps) {
+  const { theme } = useTheme();
   const { data: allCategories } = useCategories('expense');
-  // Filter client-side since API may return all types
-  const categories = React.useMemo(
-    () => allCategories?.filter(c => c.type === 'expense'),
-    [allCategories]
-  );
-
+  const categories = React.useMemo(() => allCategories?.filter((category) => category.type === 'expense'), [allCategories]);
   const now = new Date();
   const [amount, setAmount] = useState(initialData?.amount?.toString() || '');
   const [selectedMonth, setSelectedMonth] = useState(initialData?.month || now.getMonth() + 1);
@@ -92,253 +44,213 @@ export default function BudgetFormModal({
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
     initialData?.categoryId !== undefined ? initialData.categoryId : null
   );
-
   const { data: budgets } = useLocalBudgets(selectedMonth, selectedYear);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [showMonthPicker, setShowMonthPicker] = useState(false);
 
-  // Reset form when opened with new data
-  React.useEffect(() => {
+  useEffect(() => {
     if (visible) {
       setAmount(initialData?.amount?.toString() || '');
       setSelectedMonth(initialData?.month || now.getMonth() + 1);
       setSelectedYear(initialData?.year || now.getFullYear());
-      setSelectedCategoryId(
-        initialData?.categoryId !== undefined ? initialData.categoryId : null
-      );
+      setSelectedCategoryId(initialData?.categoryId !== undefined ? initialData.categoryId : null);
+      setShowCategoryPicker(false);
+      setShowMonthPicker(false);
     }
   }, [visible, initialData]);
 
   const handleSubmit = () => {
-    const numAmount = parseFloat(amount);
-    if (!amount.trim() || isNaN(numAmount)) {
-      Alert.alert('Invalid Amount', 'Please enter a valid numeric amount.');
+    const numericAmount = parseFloat(amount);
+    if (!amount.trim() || Number.isNaN(numericAmount)) {
+      Alert.alert('Enter a valid amount', 'Use numbers to set your budget amount.');
       return;
     }
-    if (numAmount <= 0) {
-      Alert.alert('Invalid Amount', 'Budget amount must be greater than zero.');
+    if (numericAmount <= 0) {
+      Alert.alert('Amount is too small', 'Your budget must be greater than zero.');
       return;
     }
-    if (numAmount > 10000000) {
-      Alert.alert('Invalid Amount', 'Budget amount seems too high. Please check.');
+    if (numericAmount > 10000000) {
+      Alert.alert('Amount is too large', 'Check the amount and enter a budget below ₹1,00,00,000.');
       return;
     }
-
-    // Validation: Category budget shouldn't exceed overall monthly budget
     if (selectedCategoryId !== null && budgets) {
-      const overallBudget = budgets.find(b => b.categoryId === null);
-      if (overallBudget && numAmount > overallBudget.amount) {
-        Alert.alert('Budget Exceeded', `This category budget cannot exceed your overall monthly budget (₹${overallBudget.amount}).`);
+      const overallBudget = budgets.find((budget) => budget.categoryId === null);
+      if (overallBudget && numericAmount > overallBudget.amount) {
+        Alert.alert('Above your overall plan', `A category budget cannot exceed your overall budget of ₹${overallBudget.amount}.`);
         return;
       }
     }
-
-    // Validation: Overall budget wouldn't be less than the highest category budget
     if (selectedCategoryId === null && budgets) {
-      const highestCatBudget = budgets
-        .filter(b => b.categoryId !== null) 
-        .reduce((max, b) => (b.amount > max ? b.amount : max), 0);
-      
-      if (numAmount < highestCatBudget) {
-        Alert.alert('Invalid Amount', `Your overall budget cannot be set lower than your highest category budget (₹${highestCatBudget}).`);
+      const highestCategoryBudget = budgets
+        .filter((budget) => budget.categoryId !== null)
+        .reduce((maximum, budget) => Math.max(maximum, budget.amount), 0);
+      if (numericAmount < highestCategoryBudget) {
+        Alert.alert('Below a category plan', `Your overall budget must be at least ₹${highestCategoryBudget}, your highest category budget.`);
         return;
       }
     }
-
-    onSubmit({
-      amount: numAmount,
-      month: selectedMonth,
-      year: selectedYear,
-      categoryId: selectedCategoryId,
-    });
+    onSubmit({ amount: numericAmount, month: selectedMonth, year: selectedYear, categoryId: selectedCategoryId });
     onClose();
   };
 
-  const selectedCategory = categories?.find((c) => c.id === selectedCategoryId);
-
-  const cardBg = isDarkMode ? '#1e1e1e' : '#f8f8f8';
-  const inputBg = isDarkMode ? '#2a2a2a' : '#ffffff';
-  const borderColor = isDarkMode ? '#333' : '#e0e0e0';
+  const selectedCategory = categories?.find((category) => category.id === selectedCategoryId);
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent
-      onRequestClose={onClose}
-    >
-      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-        <View style={styles.modalOverlay}>
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={styles.modalContainer}
-          >
-            <View style={[styles.modalContent, { backgroundColor: theme.colors.background }]}>
-              {/* Header */}
-              <View style={styles.modalHeader}>
-                <Text style={[styles.modalTitle, { color: theme.colors.text }]}>
-                  {isEditing ? 'Edit Budget' : 'New Budget'}
-                </Text>
-                <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                  <MaterialCommunityIcons name="close" size={24} color={theme.colors.placeholder} />
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView showsVerticalScrollIndicator={false}>
-                {/* Amount Input */}
-                <Text style={[styles.label, { color: theme.colors.text }]}>Amount (₹)</Text>
-                <View style={[styles.amountInputContainer, { backgroundColor: inputBg, borderColor }]}>
-                  <Text style={[styles.currencySymbol, { color: theme.colors.primary }]}>₹</Text>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+        <View style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalContainer}>
+            <View style={[styles.sheet, { backgroundColor: theme.colors.surface }]}>
+              <SheetHeader
+                title={isEditing ? 'Edit budget' : 'Create a budget'}
+                subtitle="Set an amount that feels ambitious, realistic, and yours."
+                onClose={onClose}
+              />
+              <ScrollView style={styles.formScroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <Text style={[styles.label, { color: theme.colors.textSecondary }]}>BUDGET AMOUNT</Text>
+                <View style={[styles.amountShell, { backgroundColor: theme.colors.surfaceVariant, borderColor: theme.colors.border }]}>
+                  <Text style={[styles.currency, { color: theme.colors.primary }]}>₹</Text>
                   <TextInput
                     style={[styles.amountInput, { color: theme.colors.text }]}
                     value={amount}
                     onChangeText={setAmount}
                     keyboardType="decimal-pad"
-                    placeholder="0.00"
+                    placeholder="0"
                     placeholderTextColor={theme.colors.placeholder}
+                    selectionColor={theme.colors.primary}
                     autoFocus
+                    accessibilityLabel="Budget amount"
                   />
+                  <Text style={[styles.amountSuffix, { color: theme.colors.placeholder }]}>INR</Text>
                 </View>
 
-                {/* Month / Year Selector */}
-                <Text style={[styles.label, { color: theme.colors.text }]}>Period</Text>
-                <TouchableOpacity
-                  style={[styles.selectorButton, { backgroundColor: inputBg, borderColor }]}
-                  onPress={() => setShowMonthPicker(!showMonthPicker)}
+                <Text style={[styles.label, { color: theme.colors.textSecondary }]}>BUDGET PERIOD</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showMonthPicker }}
+                  style={({ pressed }) => [styles.selector, { backgroundColor: theme.colors.surfaceVariant, borderColor: theme.colors.border }, pressed && styles.pressed]}
+                  onPress={() => {
+                    setShowMonthPicker((value) => !value);
+                    setShowCategoryPicker(false);
+                  }}
                 >
-                  <MaterialCommunityIcons name="calendar-month" size={20} color={theme.colors.primary} />
-                  <Text style={[styles.selectorText, { color: theme.colors.text }]}>
-                    {MONTH_NAMES[selectedMonth - 1]} {selectedYear}
-                  </Text>
-                  <MaterialCommunityIcons
-                    name={showMonthPicker ? 'chevron-up' : 'chevron-down'}
-                    size={20}
-                    color={theme.colors.placeholder}
-                  />
-                </TouchableOpacity>
+                  <View style={[styles.selectorIcon, { backgroundColor: theme.colors.primaryContainer }]}>
+                    <MaterialCommunityIcons name="calendar-month-outline" size={20} color={theme.colors.primary} />
+                  </View>
+                  <View style={styles.selectorCopy}>
+                    <Text style={[styles.selectorLabel, { color: theme.colors.textSecondary }]}>Month and year</Text>
+                    <Text style={[styles.selectorText, { color: theme.colors.text }]}>{MONTH_NAMES[selectedMonth - 1]} {selectedYear}</Text>
+                  </View>
+                  <MaterialCommunityIcons name={showMonthPicker ? 'chevron-up' : 'chevron-down'} size={20} color={theme.colors.placeholder} />
+                </Pressable>
 
                 {showMonthPicker && (
-                  <View style={[styles.pickerContainer, { backgroundColor: cardBg, borderColor }]}>
-                    {/* Year navigation */}
+                  <View style={[styles.inlinePicker, { backgroundColor: theme.colors.surfaceVariant }]}>
                     <View style={styles.yearNav}>
-                      <TouchableOpacity onPress={() => setSelectedYear(selectedYear - 1)}>
-                        <MaterialCommunityIcons name="chevron-left" size={28} color={theme.colors.primary} />
-                      </TouchableOpacity>
+                      <Pressable onPress={() => setSelectedYear(selectedYear - 1)} hitSlop={10} accessibilityLabel="Previous year">
+                        <MaterialCommunityIcons name="chevron-left" size={27} color={theme.colors.primary} />
+                      </Pressable>
                       <Text style={[styles.yearText, { color: theme.colors.text }]}>{selectedYear}</Text>
-                      <TouchableOpacity onPress={() => setSelectedYear(selectedYear + 1)}>
-                        <MaterialCommunityIcons name="chevron-right" size={28} color={theme.colors.primary} />
-                      </TouchableOpacity>
+                      <Pressable onPress={() => setSelectedYear(selectedYear + 1)} hitSlop={10} accessibilityLabel="Next year">
+                        <MaterialCommunityIcons name="chevron-right" size={27} color={theme.colors.primary} />
+                      </Pressable>
                     </View>
-                    {/* Month grid */}
                     <View style={styles.monthGrid}>
                       {MONTH_NAMES.map((name, index) => {
-                        const monthNum = index + 1;
-                        const isSelected = monthNum === selectedMonth;
+                        const month = index + 1;
+                        const selected = month === selectedMonth;
                         return (
-                          <TouchableOpacity
-                            key={monthNum}
-                            style={[
+                          <Pressable
+                            key={month}
+                            accessibilityState={{ selected }}
+                            style={({ pressed }) => [
                               styles.monthItem,
-                              isSelected && { backgroundColor: theme.colors.primary },
+                              { backgroundColor: selected ? theme.colors.primary : theme.colors.surface },
+                              pressed && styles.pressed,
                             ]}
                             onPress={() => {
-                              setSelectedMonth(monthNum);
+                              setSelectedMonth(month);
                               setShowMonthPicker(false);
                             }}
                           >
-                            <Text
-                              style={[
-                                styles.monthText,
-                                { color: isSelected ? '#fff' : theme.colors.text },
-                              ]}
-                            >
-                              {name.substring(0, 3)}
-                            </Text>
-                          </TouchableOpacity>
+                            <Text style={[styles.monthText, { color: selected ? theme.colors.onPrimary : theme.colors.text }]}>{name.substring(0, 3)}</Text>
+                          </Pressable>
                         );
                       })}
                     </View>
                   </View>
                 )}
 
-                {/* Category Selector */}
-                <Text style={[styles.label, { color: theme.colors.text }]}>Category</Text>
-                <TouchableOpacity
-                  style={[styles.selectorButton, { backgroundColor: inputBg, borderColor }]}
-                  onPress={() => setShowCategoryPicker(!showCategoryPicker)}
+                <Text style={[styles.label, { color: theme.colors.textSecondary }]}>APPLIES TO</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showCategoryPicker }}
+                  style={({ pressed }) => [styles.selector, { backgroundColor: theme.colors.surfaceVariant, borderColor: theme.colors.border }, pressed && styles.pressed]}
+                  onPress={() => {
+                    setShowCategoryPicker((value) => !value);
+                    setShowMonthPicker(false);
+                  }}
                 >
-                  <MaterialCommunityIcons
-                    name={selectedCategory ? resolveIcon(selectedCategory.icon) : 'wallet-outline'}
-                    size={20}
-                    color={selectedCategory?.color || theme.colors.primary}
-                  />
-                  <Text style={[styles.selectorText, { color: theme.colors.text }]}>
-                    {selectedCategoryId === null ? 'Overall Budget (All Categories)' : selectedCategory?.name || 'Select Category'}
-                  </Text>
-                  <MaterialCommunityIcons
-                    name={showCategoryPicker ? 'chevron-up' : 'chevron-down'}
-                    size={20}
-                    color={theme.colors.placeholder}
-                  />
-                </TouchableOpacity>
+                  {selectedCategory ? (
+                    <CategoryIcon name={selectedCategory.icon} color={selectedCategory.color} size={18} style={styles.selectorCategoryIcon} />
+                  ) : (
+                    <View style={[styles.selectorIcon, { backgroundColor: theme.colors.primaryContainer }]}>
+                      <MaterialCommunityIcons name="wallet-outline" size={20} color={theme.colors.primary} />
+                    </View>
+                  )}
+                  <View style={styles.selectorCopy}>
+                    <Text style={[styles.selectorLabel, { color: theme.colors.textSecondary }]}>Category</Text>
+                    <Text style={[styles.selectorText, { color: theme.colors.text }]} numberOfLines={1}>
+                      {selectedCategoryId === null ? 'Overall budget' : selectedCategory?.name || 'Select category'}
+                    </Text>
+                  </View>
+                  <MaterialCommunityIcons name={showCategoryPicker ? 'chevron-up' : 'chevron-down'} size={20} color={theme.colors.placeholder} />
+                </Pressable>
 
                 {showCategoryPicker && (
-                  <ScrollView nestedScrollEnabled style={[styles.categoryList, { backgroundColor: cardBg, borderColor }]}>
-                    {/* Overall budget option */}
-                    <TouchableOpacity
-                      style={[
-                        styles.categoryItem,
-                        selectedCategoryId === null && { backgroundColor: `${theme.colors.primary}20` },
-                      ]}
+                  <ScrollView nestedScrollEnabled style={[styles.categoryList, { backgroundColor: theme.colors.surfaceVariant }]} keyboardShouldPersistTaps="handled">
+                    <Pressable
+                      style={({ pressed }) => [styles.categoryItem, selectedCategoryId === null && { backgroundColor: theme.colors.primaryContainer }, pressed && styles.pressed]}
                       onPress={() => {
                         setSelectedCategoryId(null);
                         setShowCategoryPicker(false);
                       }}
                     >
                       <MaterialCommunityIcons name="wallet-outline" size={20} color={theme.colors.primary} />
-                      <Text style={[styles.categoryItemText, { color: theme.colors.text }]}>
-                        Overall Budget
-                      </Text>
-                      {selectedCategoryId === null && (
-                        <MaterialCommunityIcons name="check" size={18} color={theme.colors.primary} />
-                      )}
-                    </TouchableOpacity>
-                    {/* Category options */}
-                    {categories?.map((cat) => (
-                      <TouchableOpacity
-                        key={cat.id}
-                        style={[
-                          styles.categoryItem,
-                          selectedCategoryId === cat.id && { backgroundColor: `${cat.color}20` },
-                        ]}
+                      <Text style={[styles.categoryItemText, { color: theme.colors.text }]}>Overall · All categories</Text>
+                      {selectedCategoryId === null && <MaterialCommunityIcons name="check-circle" size={19} color={theme.colors.primary} />}
+                    </Pressable>
+                    {categories?.map((category) => (
+                      <Pressable
+                        key={category.id}
+                        style={({ pressed }) => [styles.categoryItem, selectedCategoryId === category.id && { backgroundColor: theme.colors.primaryContainer }, pressed && styles.pressed]}
                         onPress={() => {
-                          setSelectedCategoryId(cat.id);
+                          setSelectedCategoryId(category.id);
                           setShowCategoryPicker(false);
                         }}
                       >
-                        <MaterialCommunityIcons name={resolveIcon(cat.icon)} size={20} color={cat.color} />
-                        <Text style={[styles.categoryItemText, { color: theme.colors.text }]}>
-                          {cat.name}
-                        </Text>
-                        {selectedCategoryId === cat.id && (
-                          <MaterialCommunityIcons name="check" size={18} color={cat.color} />
-                        )}
-                      </TouchableOpacity>
+                        <CategoryIcon name={category.icon} color={category.color} size={17} style={styles.listCategoryIcon} />
+                        <Text style={[styles.categoryItemText, { color: theme.colors.text }]}>{category.name}</Text>
+                        {selectedCategoryId === category.id && <MaterialCommunityIcons name="check-circle" size={19} color={theme.colors.primary} />}
+                      </Pressable>
                     ))}
                   </ScrollView>
                 )}
+                <View style={[styles.tipCard, { backgroundColor: theme.colors.primaryContainer }]}>
+                  <MaterialCommunityIcons name="lightbulb-on-outline" size={19} color={theme.colors.primary} />
+                  <Text style={[styles.tipText, { color: theme.colors.textSecondary }]}>
+                    {selectedCategoryId === null
+                      ? 'Your overall budget covers every expense for the month.'
+                      : 'Category plans help you catch overspending before it adds up.'}
+                  </Text>
+                </View>
               </ScrollView>
-
-              {/* Submit Button */}
-              <TouchableOpacity
-                style={[styles.submitButton, { backgroundColor: theme.colors.primary }]}
+              <AppButton
+                label={isEditing ? 'Save budget changes' : 'Create budget'}
+                icon={isEditing ? 'check' : 'plus'}
                 onPress={handleSubmit}
-              >
-                <MaterialCommunityIcons name={isEditing ? 'check' : 'plus'} size={20} color="#fff" />
-                <Text style={styles.submitButtonText}>
-                  {isEditing ? 'Update Budget' : 'Create Budget'}
-                </Text>
-              </TouchableOpacity>
+                style={styles.submitButton}
+              />
             </View>
           </KeyboardAvoidingView>
         </View>
@@ -348,130 +260,33 @@ export default function BudgetFormModal({
 }
 
 const styles = StyleSheet.create({
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalContainer: {
-    maxHeight: '90%',
-  },
-  modalContent: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    paddingBottom: 32,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 8,
-    marginTop: 16,
-  },
-  amountInputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    height: 56,
-  },
-  currencySymbol: {
-    fontSize: 22,
-    fontWeight: '700',
-    marginRight: 8,
-  },
-  amountInput: {
-    flex: 1,
-    fontSize: 24,
-    fontWeight: '600',
-  },
-  selectorButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    height: 48,
-    gap: 10,
-  },
-  selectorText: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '500',
-  },
-  pickerContainer: {
-    borderWidth: 1,
-    borderRadius: 12,
-    marginTop: 8,
-    padding: 12,
-  },
-  yearNav: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-    paddingHorizontal: 8,
-  },
-  yearText: {
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  monthGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  monthItem: {
-    width: '22%',
-    paddingVertical: 10,
-    alignItems: 'center',
-    borderRadius: 8,
-  },
-  monthText: {
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  categoryList: {
-    borderWidth: 1,
-    borderRadius: 12,
-    marginTop: 8,
-    maxHeight: 250,
-    overflow: 'hidden',
-  },
-  categoryItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 12,
-  },
-  categoryItemText: {
-    flex: 1,
-    fontSize: 15,
-  },
-  submitButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 52,
-    borderRadius: 14,
-    marginTop: 24,
-    gap: 8,
-  },
-  submitButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
-  },
+  modalOverlay: { flex: 1, justifyContent: 'flex-end' },
+  modalContainer: { maxHeight: '92%' },
+  sheet: { maxHeight: '100%', borderTopLeftRadius: 30, borderTopRightRadius: 30, paddingHorizontal: 22, paddingTop: 14, paddingBottom: 30 },
+  formScroll: { flexShrink: 1 },
+  label: { fontSize: 10, lineHeight: 14, fontWeight: '800', letterSpacing: 1.2, marginBottom: 9, marginTop: 17, marginLeft: 2 },
+  amountShell: { minHeight: 76, borderRadius: 21, borderWidth: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18 },
+  currency: { fontSize: 28, fontWeight: '700', marginRight: 10 },
+  amountInput: { flex: 1, fontSize: 32, lineHeight: 40, fontWeight: '800', letterSpacing: -0.8, paddingVertical: 13, fontVariant: ['tabular-nums'] },
+  amountSuffix: { fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  selector: { minHeight: 65, borderRadius: 19, borderWidth: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 11 },
+  selectorIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  selectorCategoryIcon: { width: 40, height: 40, borderRadius: 13 },
+  selectorCopy: { flex: 1 },
+  selectorLabel: { fontSize: 10, lineHeight: 14 },
+  selectorText: { fontSize: 14, lineHeight: 19, fontWeight: '700', marginTop: 2 },
+  inlinePicker: { borderRadius: 19, marginTop: 9, padding: 13 },
+  yearNav: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, paddingHorizontal: 7 },
+  yearText: { fontSize: 18, fontWeight: '800' },
+  monthGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  monthItem: { width: '23%', minHeight: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  monthText: { fontSize: 12, fontWeight: '700' },
+  categoryList: { borderRadius: 19, marginTop: 9, padding: 7, maxHeight: 260 },
+  categoryItem: { minHeight: 51, borderRadius: 13, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 11, gap: 10 },
+  listCategoryIcon: { width: 32, height: 32, borderRadius: 11 },
+  categoryItemText: { flex: 1, fontSize: 13, fontWeight: '600' },
+  tipCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, borderRadius: 16, padding: 13, marginTop: 18 },
+  tipText: { flex: 1, fontSize: 11, lineHeight: 17 },
+  submitButton: { marginTop: 20 },
+  pressed: { opacity: 0.65 },
 });

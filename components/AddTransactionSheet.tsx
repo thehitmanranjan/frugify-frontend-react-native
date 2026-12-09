@@ -1,18 +1,36 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal, TextInput, Platform, ScrollView, KeyboardAvoidingView, Alert } from 'react-native';
-import { Button } from 'react-native-paper';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useCategories } from '../hooks/useCategories';
-import { useCreateLocalTransaction } from '../hooks/useLocalTransactions';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { format } from 'date-fns';
 import { Calendar } from 'react-native-calendars';
-import CategoryIcon from './CategoryIcon';
+import { useCategories, useCreateCategory } from '../hooks/useCategories';
+import {
+  useCreateLocalTransaction,
+  useDeleteLocalTransaction,
+  useUpdateLocalTransaction,
+} from '../hooks/useLocalTransactions';
+import { useDeleteTransaction } from '../hooks/useTransactions';
 import { useDate } from '../contexts/DateContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLocalBudgets } from '../hooks/useBudgets';
 import { useCombinedSummary } from '../hooks/useCombinedTransactions';
 import { getQueryTimeFormat } from '../lib/date-utils';
-
+import { CATEGORY_COLORS, CATEGORY_ICONS } from '../lib/categoryVisuals';
+import CategoryIcon from './CategoryIcon';
+import { AppButton, FormInput, SheetHeader } from './ui';
 
 interface AddTransactionSheetProps {
   isVisible: boolean;
@@ -29,15 +47,13 @@ export default function AddTransactionSheet({
 }: AddTransactionSheetProps) {
   const isEditMode = !!transaction;
   const { data: categories, isLoading: isCategoriesLoading } = useCategories(transactionType);
-  const createTransaction = useCreateLocalTransaction(); // Use local-first hook
-  const updateTransactionLocal = require('../hooks/useLocalTransactions').useUpdateLocalTransaction();
-  const deleteTransaction = require('../hooks/useTransactions').useDeleteTransaction();
+  const createTransaction = useCreateLocalTransaction();
+  const updateTransactionLocal = useUpdateLocalTransaction();
+  const deleteTransaction = useDeleteTransaction();
+  const deleteTransactionLocal = useDeleteLocalTransaction();
   const { currentDate } = useDate();
   const { theme } = useTheme();
-  const createCategory = require('../hooks/useCategories').useCreateCategory();
-
-  // Form state
-
+  const createCategory = useCreateCategory();
 
   // Form state
   const [amount, setAmount] = useState('');
@@ -56,49 +72,9 @@ export default function AddTransactionSheet({
 
   // New category form state
   const [newCategoryName, setNewCategoryName] = useState('');
-  const [newCategoryColor, setNewCategoryColor] = useState('#2196F3');
-  const [newCategoryIcon, setNewCategoryIcon] = useState('home');
+  const [newCategoryColor, setNewCategoryColor] = useState(CATEGORY_COLORS[0]);
+  const [newCategoryIcon, setNewCategoryIcon] = useState(CATEGORY_ICONS[0].name);
   const [addCategoryError, setAddCategoryError] = useState('');
-
-  // Color and icon options (copied from SettingsScreen)
-  const colorOptions = [
-    '#F44336', '#E91E63', '#9C27B0', '#673AB7', '#3F51B5', '#2196F3', '#03A9F4', '#00BCD4', '#009688', '#4CAF50', '#8BC34A', '#CDDC39', '#FFEB3B', '#FFC107', '#FF9800', '#FF5722', '#795548', '#607D8B',
-  ];
-  const iconOptions = [
-    { name: 'home', label: 'Home' },
-    { name: 'shopping-bag', label: 'Shopping' },
-    { name: 'utensils', label: 'Food' },
-    { name: 'credit-card', label: 'Bills' },
-    { name: 'film', label: 'Entertainment' },
-    { name: 'map', label: 'Transport' },
-    { name: 'book', label: 'Education' },
-    { name: 'briefcase', label: 'Work' },
-    { name: 'activity', label: 'Health' },
-    { name: 'gift', label: 'Gifts' },
-    { name: 'banknote', label: 'Income' },
-    { name: 'trending-up', label: 'Investments' },
-    { name: 'shower', label: 'Body Care' },
-    { name: 'car', label: 'Cab' },
-    { name: 'tshirt-crew', label: 'Clothes' },
-    { name: 'cellphone', label: 'Communications' },
-    { name: 'hand-heart', label: 'Donation' },
-    { name: 'silverware-fork-knife', label: 'Eating Out' },
-    { name: 'food', label: 'Ordered Food' },
-    { name: 'account-group', label: 'Family' },
-    { name: 'gas-station', label: 'Fuel' },
-    { name: 'laptop', label: 'Gadgets' },
-    { name: 'heart-pulse', label: 'Health' },
-    { name: 'hotel', label: 'Hotel' },
-    { name: 'airplane', label: 'Trip' },
-    { name: 'sofa', label: 'House Decor' },
-    { name: 'dots-horizontal', label: 'Miscellaneous' },
-    { name: 'parking', label: 'Parking' },
-    { name: 'flower-tulip', label: 'Puja' },
-    { name: 'monitor', label: 'Tech' },
-    { name: 'school', label: 'Study' },
-    { name: 'flash', label: 'Utilities' },
-    { name: 'delete', label: 'Waste' },
-  ];
 
   // Budget tracking calculations
   const parsedDate = new Date(date);
@@ -112,7 +88,7 @@ export default function AddTransactionSheet({
   const startQuery = getQueryTimeFormat(startDate);
   const endQuery = getQueryTimeFormat(endDate);
   const { data: summary } = useCombinedSummary('month', startQuery, endQuery);
-  
+
   // Calculate if adding/editing this expense will exceed budget
   let budgetWarning: string | null = null;
   let isOverBudgetForSave = false;
@@ -148,10 +124,10 @@ export default function AddTransactionSheet({
     // Check category budget first as it's more specific
     if (categoryBudget && categorySpentAlready + numAmount > categoryBudget.amount) {
       isOverBudgetForSave = true;
-      budgetWarning = `⚠️ Warning: This will exceed your ${selectedCategoryName} budget for this month.`;
+      budgetWarning = `This will exceed your ${selectedCategoryName} budget for this month.`;
     } else if (overallBudget && totalSpentAlready + numAmount > overallBudget.amount) {
       isOverBudgetForSave = true;
-      budgetWarning = `⚠️ Warning: This will exceed your overall monthly budget.`;
+      budgetWarning = 'This will exceed your overall monthly budget.';
     }
   }
 
@@ -176,7 +152,7 @@ export default function AddTransactionSheet({
   const executeSave = () => {
     // Close modal immediately for instant feedback
     onClose();
-    
+
     // Save in background (non-blocking)
     try {
       if (isEditMode && transaction) {
@@ -215,7 +191,7 @@ export default function AddTransactionSheet({
     }
     setErrors(newErrors);
     if (newErrors.amount || newErrors.categoryId) return;
-    
+
     // Intercept if over budget
     if (isOverBudgetForSave) {
       Alert.alert(
@@ -230,8 +206,6 @@ export default function AddTransactionSheet({
       executeSave();
     }
   };
-
-  const deleteTransactionLocal = require('../hooks/useLocalTransactions').useDeleteLocalTransaction();
 
   const handleDelete = async () => {
     if (!transaction) return;
@@ -283,542 +257,920 @@ export default function AddTransactionSheet({
     }
   };
 
+  const isIncome = transactionType === 'income';
+  const typeLabel = isIncome ? 'Income' : 'Expense';
+  const typeColor = isIncome ? theme.colors.success : theme.colors.primary;
+  const typeSoftColor = isIncome ? theme.colors.successSoft : theme.colors.primaryContainer;
+  const selectedCategory = categories?.find((category) => category.id.toString() === categoryId);
+  const availableColors = CATEGORY_COLORS.includes(newCategoryColor)
+    ? CATEGORY_COLORS
+    : [newCategoryColor, ...CATEGORY_COLORS];
+  const isDeleting = deleteTransaction.isPending || deleteTransactionLocal.isPending;
+
+  const renderFieldError = (message: string) => (
+    <View style={styles.fieldErrorRow} accessibilityLiveRegion="polite">
+      <MaterialCommunityIcons name="alert-circle-outline" size={15} color={theme.colors.danger} />
+      <Text style={[styles.fieldErrorText, { color: theme.colors.danger }]}>{message}</Text>
+    </View>
+  );
+
   return (
     <Modal
       visible={isVisible}
-      transparent={true}
+      transparent
       animationType="slide"
+      statusBarTranslucent
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.modalContainer}
+      <SafeAreaView
+        edges={['top']}
+        style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}
       >
-        <View style={[styles.sheetContainer, { backgroundColor: theme.colors.surface }]}> 
-          <View style={styles.header}>
-            <Text style={[styles.title, { color: theme.colors.text }]}>
-              {isEditMode
-                ? `Edit ${transactionType === 'income' ? 'Income' : 'Expense'}`
-                : `Add ${transactionType === 'income' ? 'Income' : 'Expense'}`}
-            </Text>
-            <TouchableOpacity onPress={onClose}>
-              <MaterialCommunityIcons name="close" size={24} color={theme.colors.text} />
-            </TouchableOpacity>
-          </View>
-          <ScrollView style={styles.formContainer}>
-            <View style={styles.formGroup}>
-              <Text style={[styles.label, { color: theme.colors.text }]} >Amount</Text>
-              <View style={styles.inputContainer}>
-                <Text style={[styles.inputPrefix, { color: theme.colors.placeholder, backgroundColor: theme.colors.background }]}>₹</Text>
-                <TextInput
-                  style={[styles.input, { color: theme.colors.text }]}
-                  placeholder="0.00"
-                  placeholderTextColor={theme.colors.placeholder}
-                  value={amount}
-                  onChangeText={setAmount}
-                  keyboardType="decimal-pad"
-                />
-              </View>
-              {errors.amount ? (
-                <Text style={[styles.errorText, { color: theme.colors.error || '#F44336' }]}>{errors.amount}</Text>
-              ) : null}
-            </View>
-            <View style={styles.formGroup}>
-              <Text style={[styles.label, { color: theme.colors.text }]}>Category</Text>
-              <TouchableOpacity
-                style={styles.selectButton}
-                onPress={() => setShowCategoryPicker(true)}
-              >
-                <Text style={categoryId ? [styles.selectValue, { color: theme.colors.text }] : [styles.selectPlaceholder, { color: theme.colors.placeholder }] }>
-                  {categoryId && categories
-                    ? categories.find(cat => cat.id.toString() === categoryId)?.name
-                    : 'Select a category'}
-                </Text>
-                <MaterialCommunityIcons name="chevron-down" size={20} color={theme.colors.placeholder} />
-              </TouchableOpacity>
-              {errors.categoryId ? (
-                <Text style={[styles.errorText, { color: theme.colors.error || '#F44336' }]}>{errors.categoryId}</Text>
-              ) : null}
-              {budgetWarning && !errors.amount && !errors.categoryId ? (
-                <View style={styles.warningContainer}>
-                  <MaterialCommunityIcons name="alert-circle" size={16} color="#FF9800" />
-                  <Text style={styles.warningText}>{budgetWarning}</Text>
-                </View>
-              ) : null}
-            </View>
-            <View style={styles.formGroup}>
-              <Text style={[styles.label, { color: theme.colors.text }]}>Note (optional)</Text>
-              <TextInput
-                style={[styles.input, styles.textArea, { color: theme.colors.text }]}
-                placeholder="Add a note"
-                placeholderTextColor={theme.colors.placeholder}
-                value={description}
-                onChangeText={setDescription}
-                multiline
-                numberOfLines={3}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.keyboardContainer}
+        >
+          <SafeAreaView
+            edges={['bottom']}
+            style={[styles.sheet, { backgroundColor: theme.colors.surface }]}
+          >
+            <View style={styles.headerContent}>
+              <SheetHeader
+                title={`${isEditMode ? 'Edit' : 'Add'} ${typeLabel.toLowerCase()}`}
+                subtitle={isEditMode
+                  ? 'Update the details and keep your activity accurate.'
+                  : isIncome
+                    ? 'Record money coming in, one detail at a time.'
+                    : 'A clear record of where your money went.'}
+                onClose={onClose}
               />
             </View>
-            <View style={styles.formGroup}>
-              <Text style={[styles.label, { color: theme.colors.text }]}>Date</Text>
-              <TouchableOpacity
-                style={styles.selectButton}
-                onPress={() => setShowCalendar(true)}
+
+            <ScrollView
+              style={styles.formScroll}
+              contentContainerStyle={styles.formContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <View
+                style={[
+                  styles.amountCard,
+                  {
+                    backgroundColor: typeSoftColor,
+                    borderColor: errors.amount ? theme.colors.danger : typeSoftColor,
+                  },
+                ]}
               >
-                <Text style={[styles.selectValue, { color: theme.colors.text }]}>
-                  {format(new Date(date), 'MMMM d, yyyy')}
-                </Text>
-                <MaterialCommunityIcons name="calendar" size={20} color={theme.colors.placeholder} />
-              </TouchableOpacity>
-            </View>
-            
-            {isEditMode ? (
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Button
-                  mode="contained"
-                  onPress={handleSubmit}
-                  style={[styles.submitButton, { backgroundColor: transactionType === 'income' ? '#4CAF50' : '#2196F3', flex: 1 }]}
-                  contentStyle={{ paddingVertical: 8 }}
-                  disabled={updateTransactionLocal.isPending}
-                  loading={updateTransactionLocal.isPending}
-                >
-                  {updateTransactionLocal.isPending ? 'Editing...' : 'Edit'}
-                </Button>
-                <Button
-                  mode="outlined"
-                  onPress={handleDelete}
-                  style={[styles.submitButton, { borderColor: '#F44336', flex: 1 }]}
-                  contentStyle={{ paddingVertical: 8 }}
-                  textColor="#F44336"
-                  disabled={deleteTransaction.isPending}
-                  loading={deleteTransaction.isPending}
-                >
-                  {deleteTransaction.isPending ? 'Deleting...' : 'Delete'}
-                </Button>
+                <View style={styles.amountMetaRow}>
+                  <View style={[styles.typeBadge, { backgroundColor: theme.colors.surface }]}>
+                    <MaterialCommunityIcons
+                      name={isIncome ? 'arrow-down-left' : 'arrow-up-right'}
+                      size={16}
+                      color={typeColor}
+                    />
+                    <Text style={[styles.typeBadgeText, { color: typeColor }]}>{typeLabel}</Text>
+                  </View>
+                  <Text style={[styles.currencyCode, { color: theme.colors.textSecondary }]}>INR</Text>
+                </View>
+                <View style={styles.amountInputRow}>
+                  <Text style={[styles.currencySymbol, { color: typeColor }]}>₹</Text>
+                  <TextInput
+                    style={[styles.amountInput, { color: theme.colors.text }]}
+                    placeholder="0.00"
+                    placeholderTextColor={theme.colors.placeholder}
+                    selectionColor={typeColor}
+                    value={amount}
+                    onChangeText={setAmount}
+                    keyboardType="decimal-pad"
+                    returnKeyType="done"
+                    accessibilityLabel={`${typeLabel} amount in Indian rupees`}
+                    accessibilityHint="Enter an amount greater than zero"
+                  />
+                </View>
               </View>
-            ) : (
-              <Button
-                mode="contained"
-                onPress={handleSubmit}
-                style={[styles.submitButton, { backgroundColor: transactionType === 'income' ? '#4CAF50' : '#2196F3' }]}
-                contentStyle={{ paddingVertical: 8 }}
-                disabled={createTransaction.isPending}
-                loading={createTransaction.isPending}
+              {!!errors.amount && renderFieldError(errors.amount)}
+
+              <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>TRANSACTION DETAILS</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={selectedCategory ? `Category: ${selectedCategory.name}. Change category` : 'Select a category'}
+                accessibilityState={{ expanded: showCategoryPicker }}
+                onPress={() => setShowCategoryPicker(true)}
+                style={({ pressed }) => [
+                  styles.selector,
+                  {
+                    backgroundColor: theme.colors.surfaceVariant,
+                    borderColor: errors.categoryId ? theme.colors.danger : theme.colors.border,
+                  },
+                  pressed && styles.pressed,
+                ]}
               >
-                {createTransaction.isPending ? 'Saving...' : 'Save'}
-              </Button>
-            )}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
+                {selectedCategory ? (
+                  <CategoryIcon
+                    name={selectedCategory.icon}
+                    color={selectedCategory.color}
+                    size={19}
+                    style={styles.selectorCategoryIcon}
+                  />
+                ) : (
+                  <View style={[styles.selectorIcon, { backgroundColor: typeSoftColor }]}>
+                    <MaterialCommunityIcons name="shape-outline" size={21} color={typeColor} />
+                  </View>
+                )}
+                <View style={styles.selectorCopy}>
+                  <Text style={[styles.selectorLabel, { color: theme.colors.textSecondary }]}>Category</Text>
+                  <Text
+                    style={[styles.selectorValue, { color: selectedCategory ? theme.colors.text : theme.colors.placeholder }]}
+                    numberOfLines={1}
+                  >
+                    {selectedCategory?.name || 'Choose a category'}
+                  </Text>
+                </View>
+                <MaterialCommunityIcons name="chevron-down" size={21} color={theme.colors.placeholder} />
+              </Pressable>
+              {!!errors.categoryId && renderFieldError(errors.categoryId)}
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Date: ${format(new Date(date), 'MMMM d, yyyy')}. Change date`}
+                accessibilityState={{ expanded: showCalendar }}
+                onPress={() => setShowCalendar(true)}
+                style={({ pressed }) => [
+                  styles.selector,
+                  styles.dateSelector,
+                  { backgroundColor: theme.colors.surfaceVariant, borderColor: theme.colors.border },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <View style={[styles.selectorIcon, { backgroundColor: typeSoftColor }]}>
+                  <MaterialCommunityIcons name="calendar-blank-outline" size={21} color={typeColor} />
+                </View>
+                <View style={styles.selectorCopy}>
+                  <Text style={[styles.selectorLabel, { color: theme.colors.textSecondary }]}>Date</Text>
+                  <Text style={[styles.selectorValue, { color: theme.colors.text }]}>
+                    {format(new Date(date), 'MMMM d, yyyy')}
+                  </Text>
+                </View>
+                <MaterialCommunityIcons name="chevron-right" size={21} color={theme.colors.placeholder} />
+              </Pressable>
+
+              <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>NOTE (OPTIONAL)</Text>
+              <View
+                style={[
+                  styles.noteShell,
+                  { backgroundColor: theme.colors.surfaceVariant, borderColor: theme.colors.border },
+                ]}
+              >
+                <TextInput
+                  style={[styles.noteInput, { color: theme.colors.text }]}
+                  placeholder={isIncome ? 'e.g. Salary, refund, or a gift' : 'e.g. Lunch with friends'}
+                  placeholderTextColor={theme.colors.placeholder}
+                  selectionColor={typeColor}
+                  value={description}
+                  onChangeText={setDescription}
+                  multiline
+                  numberOfLines={3}
+                  textAlignVertical="top"
+                  accessibilityLabel="Note (optional)"
+                />
+              </View>
+
+              {budgetWarning && !errors.amount && !errors.categoryId ? (
+                <View
+                  accessibilityLiveRegion="polite"
+                  style={[styles.warningBanner, { backgroundColor: theme.colors.warningSoft }]}
+                >
+                  <MaterialCommunityIcons name="alert-outline" size={21} color={theme.colors.warning} />
+                  <View style={styles.warningCopy}>
+                    <Text style={[styles.warningTitle, { color: theme.colors.warning }]}>Budget warning</Text>
+                    <Text style={[styles.warningText, { color: theme.colors.warning }]}>{budgetWarning}</Text>
+                  </View>
+                </View>
+              ) : null}
+            </ScrollView>
+
+            <View style={[styles.footer, { borderTopColor: theme.colors.border }]}>
+              {isEditMode ? (
+                <View style={styles.editActions}>
+                  <AppButton
+                    label="Delete"
+                    variant="danger"
+                    onPress={handleDelete}
+                    disabled={isDeleting}
+                    loading={isDeleting}
+                    style={styles.deleteAction}
+                  />
+                  <AppButton
+                    label="Save"
+                    icon="check"
+                    onPress={handleSubmit}
+                    disabled={updateTransactionLocal.isPending}
+                    loading={updateTransactionLocal.isPending}
+                    style={[
+                      styles.saveAction,
+                      { backgroundColor: typeColor, borderColor: typeColor },
+                    ]}
+                  />
+                </View>
+              ) : (
+                <AppButton
+                  label={`Save ${typeLabel.toLowerCase()}`}
+                  icon="check"
+                  onPress={handleSubmit}
+                  disabled={createTransaction.isPending}
+                  loading={createTransaction.isPending}
+                  style={{ backgroundColor: typeColor, borderColor: typeColor }}
+                />
+              )}
+            </View>
+          </SafeAreaView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+
       {/* Category Picker Modal */}
       <Modal
         visible={showCategoryPicker}
-        transparent={true}
-        animationType="fade"
+        transparent
+        animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setShowCategoryPicker(false)}
       >
-        <View style={styles.pickerModalOverlay}>
-          <View style={[styles.pickerContainer, { backgroundColor: theme.colors.surface }]}> 
-            <Text style={[styles.pickerTitle, { color: theme.colors.text }]}>Select Category</Text>
-            <ScrollView style={styles.pickerList}>
+        <SafeAreaView
+          edges={['top']}
+          style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}
+        >
+          <SafeAreaView
+            edges={['bottom']}
+            style={[styles.pickerSheet, { backgroundColor: theme.colors.surface }]}
+          >
+            <View style={styles.headerContent}>
+              <SheetHeader
+                title="Choose a category"
+                subtitle={`Choose where this ${transactionType} belongs.`}
+                onClose={() => setShowCategoryPicker(false)}
+              />
+            </View>
+            <ScrollView
+              style={styles.pickerList}
+              contentContainerStyle={styles.pickerListContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
               {isCategoriesLoading ? (
-                <Text style={[styles.pickerMessage, { color: theme.colors.placeholder }]}>Loading categories...</Text>
+                <View style={styles.pickerState}>
+                  <ActivityIndicator size="large" color={theme.colors.primary} />
+                  <Text style={[styles.pickerStateText, { color: theme.colors.textSecondary }]}>Loading categories...</Text>
+                </View>
               ) : !categories || categories.length === 0 ? (
-                <Text style={[styles.pickerMessage, { color: theme.colors.placeholder }]}>No categories available</Text>
+                <View style={styles.pickerState}>
+                  <View style={[styles.emptyStateIcon, { backgroundColor: theme.colors.primaryContainer }]}>
+                    <MaterialCommunityIcons name="plus-circle-outline" size={28} color={theme.colors.primary} />
+                  </View>
+                  <Text style={[styles.pickerStateTitle, { color: theme.colors.text }]}>No categories yet</Text>
+                  <Text style={[styles.pickerStateText, { color: theme.colors.textSecondary }]}>Create one below to organize this transaction.</Text>
+                </View>
               ) : (
                 categories
                   .filter(category => category.type === transactionType)
                   .sort((a, b) => a.name.localeCompare(b.name))
-                  .map((category) => (
-                    <TouchableOpacity
-                      key={category.id}
-                      style={[
-                        styles.pickerItem,
-                        { borderBottomColor: theme.dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)' }
-                      ]}
-                      onPress={() => {
-                        setCategoryId(category.id.toString());
-                        setShowCategoryPicker(false);
-                      }}
-                    >
-                      <View style={styles.pickerItemContent}>
+                  .map((category) => {
+                    const selected = category.id.toString() === categoryId;
+                    return (
+                      <Pressable
+                        key={category.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${category.name}${selected ? ', selected' : ''}`}
+                        accessibilityState={{ selected }}
+                        style={({ pressed }) => [
+                          styles.categoryPickerItem,
+                          {
+                            backgroundColor: selected ? theme.colors.primaryContainer : 'transparent',
+                            borderColor: selected ? theme.colors.primary : 'transparent',
+                          },
+                          pressed && styles.pressed,
+                        ]}
+                        onPress={() => {
+                          setCategoryId(category.id.toString());
+                          setShowCategoryPicker(false);
+                        }}
+                      >
                         <CategoryIcon
                           name={category.icon}
                           color={category.color}
-                          size={16}
-                          style={styles.pickerIcon}
+                          size={19}
+                          style={styles.pickerCategoryIcon}
                         />
-                        <Text style={[styles.pickerItemText, { color: theme.colors.text }]}>{category.name}</Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))
+                        <Text style={[styles.categoryPickerText, { color: theme.colors.text }]} numberOfLines={1}>
+                          {category.name}
+                        </Text>
+                        {selected && (
+                          <MaterialCommunityIcons name="check-circle" size={21} color={theme.colors.primary} />
+                        )}
+                      </Pressable>
+                    );
+                  })
               )}
             </ScrollView>
-            <Button 
-              mode="outlined"
-              onPress={() => setShowAddCategory(true)}
-              style={styles.pickerButton}
-              textColor={theme.colors.primary}
-            >
-              + Add Category
-            </Button>
-            <Button 
-              mode="outlined"
-              onPress={() => setShowCategoryPicker(false)}
-              style={styles.pickerButton}
-              textColor={theme.colors.primary}
-            >
-              Cancel
-            </Button>
-          </View>
-        </View>
+            <View style={[styles.pickerFooter, { borderTopColor: theme.colors.border }]}>
+              <AppButton
+                label="Add category"
+                icon="plus"
+                variant="secondary"
+                onPress={() => setShowAddCategory(true)}
+              />
+            </View>
+          </SafeAreaView>
+        </SafeAreaView>
       </Modal>
+
       {/* Add Category Modal */}
       <Modal
         visible={showAddCategory}
-        transparent={true}
+        transparent
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setShowAddCategory(false)}
       >
-        <View style={styles.pickerModalOverlay}>
-          <View style={[styles.addCategoryDialog, { backgroundColor: theme.colors.surface, flexDirection: 'column' }]}> 
-            <ScrollView contentContainerStyle={{ paddingBottom: 8 }} showsVerticalScrollIndicator={false} style={{ flexGrow: 1 }}>
-              <Text style={[styles.pickerTitle, { color: theme.colors.text }]}>Add Category</Text>
-              <Text style={[styles.label, { color: theme.colors.text }]}>Category Name</Text>
-              <TextInput
-                style={[styles.input, { color: theme.colors.text, backgroundColor: theme.colors.background, borderWidth: 1, borderColor: theme.colors.placeholder, width: '100%' }]
-                }
-                placeholder="Category name"
-                placeholderTextColor={theme.colors.placeholder}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}
+        >
+          <SafeAreaView
+            edges={['bottom']}
+            style={[styles.editorSheet, { backgroundColor: theme.colors.surface }]}
+          >
+            <View style={styles.headerContent}>
+              <SheetHeader
+                title="New category"
+                subtitle="Choose a name and a look you will recognize at a glance."
+                onClose={() => setShowAddCategory(false)}
+              />
+            </View>
+            <ScrollView
+              style={styles.editorScroll}
+              contentContainerStyle={styles.editorContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View style={[styles.previewCard, { backgroundColor: theme.colors.surfaceVariant }]}>
+                <CategoryIcon name={newCategoryIcon} color={newCategoryColor} size={22} />
+                <View style={styles.previewCopy}>
+                  <Text style={[styles.previewName, { color: theme.colors.text }]} numberOfLines={1}>
+                    {newCategoryName.trim() || 'Your category'}
+                  </Text>
+                  <Text style={[styles.previewType, { color: theme.colors.textSecondary }]}>{typeLabel} category</Text>
+                </View>
+                <Text style={[styles.previewLabel, { color: theme.colors.placeholder }]}>PREVIEW</Text>
+              </View>
+
+              <FormInput
+                label="Category name"
+                icon="tag-outline"
                 value={newCategoryName}
                 onChangeText={setNewCategoryName}
+                placeholder="e.g. Weekend plans"
+                placeholderTextColor={theme.colors.placeholder}
+                selectionColor={theme.colors.primary}
+                autoCapitalize="words"
+                error={addCategoryError}
+                accessibilityLabel="Category name"
               />
-              <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>Color</Text>
-              <View style={styles.colorGridSettings}>
-                {colorOptions.map((color) => (
-                  <TouchableOpacity
-                    key={color}
-                    style={[
-                      styles.colorOptionSettings,
-                      { backgroundColor: color },
-                      newCategoryColor === color && styles.selectedColorOptionSettings,
-                      newCategoryColor === color && { borderColor: theme.colors.primary },
-                    ]}
-                    onPress={() => setNewCategoryColor(color)}
-                  />
-                ))}
+
+              <Text style={[styles.pickerLabel, { color: theme.colors.text }]}>Color</Text>
+              <View style={styles.colorGrid}>
+                {availableColors.map((color) => {
+                  const selected = newCategoryColor === color;
+                  return (
+                    <Pressable
+                      key={color}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Choose category color ${color}`}
+                      accessibilityState={{ selected }}
+                      style={({ pressed }) => [
+                        styles.colorOption,
+                        {
+                          backgroundColor: color,
+                          borderColor: selected ? theme.colors.text : 'transparent',
+                        },
+                        pressed && styles.pressed,
+                      ]}
+                      onPress={() => setNewCategoryColor(color)}
+                    >
+                      {selected && <MaterialCommunityIcons name="check" size={20} color="#FFFFFF" />}
+                    </Pressable>
+                  );
+                })}
               </View>
-              <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>Icon</Text>
-              <View style={styles.iconGridSettings}>
-                {iconOptions.map((icon) => (
-                  <TouchableOpacity
-                    key={icon.name}
-                    style={[
-                      styles.iconOptionSettings,
-                      newCategoryIcon === icon.name && styles.selectedIconOptionSettings,
-                      newCategoryIcon === icon.name && { borderColor: theme.colors.primary },
-                    ]}
-                    onPress={() => setNewCategoryIcon(icon.name)}
-                  >
-                    <CategoryIcon 
-                      name={icon.name} 
-                      color={newCategoryIcon === icon.name ? newCategoryColor : theme.colors.placeholder}
-                      size={20}
-                    />
-                  </TouchableOpacity>
-                ))}
+
+              <Text style={[styles.pickerLabel, { color: theme.colors.text }]}>Icon</Text>
+              <View style={styles.iconGrid}>
+                {CATEGORY_ICONS.map((icon) => {
+                  const selected = newCategoryIcon === icon.name;
+                  return (
+                    <Pressable
+                      key={icon.name}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Choose ${icon.label} icon`}
+                      accessibilityState={{ selected }}
+                      style={({ pressed }) => [
+                        styles.iconOption,
+                        {
+                          backgroundColor: selected ? theme.colors.primaryContainer : theme.colors.surfaceVariant,
+                          borderColor: selected ? theme.colors.primary : 'transparent',
+                        },
+                        pressed && styles.pressed,
+                      ]}
+                      onPress={() => setNewCategoryIcon(icon.name)}
+                    >
+                      <CategoryIcon
+                        name={icon.name}
+                        color={selected ? newCategoryColor : theme.colors.placeholder}
+                        size={20}
+                        style={styles.pickerIcon}
+                      />
+                    </Pressable>
+                  );
+                })}
               </View>
-              {addCategoryError ? <Text style={styles.errorText}>{addCategoryError}</Text> : null}
             </ScrollView>
-            <View style={styles.addCategoryActionsBar}>
-              <Button
+            <View style={[styles.editorActions, { borderTopColor: theme.colors.border }]}>
+              <AppButton
+                label="Cancel"
+                variant="ghost"
                 onPress={() => setShowAddCategory(false)}
-                style={{ marginRight: 8 }}
-                textColor={theme.colors.primary}
-                mode="text"
-              >
-                Cancel
-              </Button>
-              <Button
-                mode="contained"
+                style={styles.cancelEditorButton}
+              />
+              <AppButton
+                label="Create"
+                icon="check"
                 onPress={handleAddCategory}
-                style={{ borderRadius: 8 }}
-              >
-                Save
-              </Button>
+                loading={createCategory.isPending}
+                style={styles.createEditorButton}
+              />
             </View>
-          </View>
-        </View>
+          </SafeAreaView>
+        </KeyboardAvoidingView>
       </Modal>
+
       {/* Calendar Modal */}
       <Modal
         visible={showCalendar}
-        transparent={true}
-        animationType="fade"
+        transparent
+        animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setShowCalendar(false)}
       >
-        <View style={styles.pickerModalOverlay}>
-          <View style={[styles.pickerContainer, { backgroundColor: theme.colors.surface }]}> 
-            <Text style={[styles.pickerTitle, { color: theme.colors.text }]}>Select Date</Text>
-            <Calendar
-              current={date}
-              onDayPress={(day: { dateString: string }) => {
-                setDate(day.dateString);
-                setShowCalendar(false);
-              }}
-              markedDates={{
-                [date]: { selected: true, selectedColor: theme.colors.primary }
-              }}
-              theme={{
-                backgroundColor: theme.colors.surface,
-                calendarBackground: theme.colors.surface,
-                textSectionTitleColor: theme.colors.text,
-                selectedDayBackgroundColor: theme.colors.primary,
-                selectedDayTextColor: theme.colors.surface,
-                todayTextColor: theme.colors.primary,
-                dayTextColor: theme.colors.text,
-                textDisabledColor: theme.colors.placeholder,
-                dotColor: theme.colors.primary,
-                selectedDotColor: theme.colors.surface,
-                arrowColor: theme.colors.primary,
-                monthTextColor: theme.colors.text,
-                indicatorColor: theme.colors.primary,
-                textDayFontWeight: '500',
-                textMonthFontWeight: 'bold',
-                textDayHeaderFontWeight: '500',
-                textDayFontSize: 16,
-                textMonthFontSize: 18,
-                textDayHeaderFontSize: 14,
-              }}
-            />
-            <Button 
-              mode="outlined"
-              onPress={() => setShowCalendar(false)}
-              style={styles.pickerButton}
-              textColor={theme.colors.primary}
+        <SafeAreaView
+          edges={['top']}
+          style={[styles.modalOverlay, { backgroundColor: theme.colors.backdrop }]}
+        >
+          <SafeAreaView
+            edges={['bottom']}
+            style={[styles.calendarSheet, { backgroundColor: theme.colors.surface }]}
+          >
+            <View style={styles.headerContent}>
+              <SheetHeader
+                title="Choose a date"
+                subtitle="Select the day this transaction took place."
+                onClose={() => setShowCalendar(false)}
+              />
+            </View>
+            <ScrollView
+              style={styles.calendarScroll}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
-              Cancel
-            </Button>
-          </View>
-        </View>
+              <Calendar
+                current={date}
+                onDayPress={(day: { dateString: string }) => {
+                  setDate(day.dateString);
+                  setShowCalendar(false);
+                }}
+                markedDates={{
+                  [date]: { selected: true, selectedColor: theme.colors.primary }
+                }}
+                theme={{
+                  backgroundColor: theme.colors.surface,
+                  calendarBackground: theme.colors.surface,
+                  textSectionTitleColor: theme.colors.textSecondary,
+                  selectedDayBackgroundColor: theme.colors.primary,
+                  selectedDayTextColor: theme.colors.onPrimary,
+                  todayTextColor: theme.colors.primary,
+                  dayTextColor: theme.colors.text,
+                  textDisabledColor: theme.colors.placeholder,
+                  dotColor: theme.colors.primary,
+                  selectedDotColor: theme.colors.onPrimary,
+                  arrowColor: theme.colors.primary,
+                  monthTextColor: theme.colors.text,
+                  indicatorColor: theme.colors.primary,
+                  textDayFontWeight: '500',
+                  textMonthFontWeight: '700',
+                  textDayHeaderFontWeight: '600',
+                  textDayFontSize: 15,
+                  textMonthFontSize: 18,
+                  textDayHeaderFontSize: 12,
+                }}
+                style={styles.calendar}
+              />
+            </ScrollView>
+            <View style={[styles.calendarFooter, { borderTopColor: theme.colors.border }]}>
+              <AppButton
+                label="Cancel"
+                variant="secondary"
+                onPress={() => setShowCalendar(false)}
+              />
+            </View>
+          </SafeAreaView>
+        </SafeAreaView>
       </Modal>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  modalContainer: {
+  modalOverlay: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.4)', // overlay can stay
   },
-  sheetContainer: {
-    // backgroundColor: 'white',
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    minHeight: '60%',
-    maxHeight: '90%',
-    padding: 20,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '600',
-  },
-  formContainer: {
+  keyboardContainer: {
     flex: 1,
+    justifyContent: 'flex-end',
   },
-  formGroup: {
-    marginBottom: 16,
+  sheet: {
+    width: '100%',
+    maxWidth: 560,
+    maxHeight: '94%',
+    alignSelf: 'center',
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    paddingTop: 12,
   },
-  label: {
-    fontSize: 14,
-    fontWeight: '500',
-    marginBottom: 8,
-    // color: '#333',
+  headerContent: {
+    paddingHorizontal: 22,
   },
-  inputContainer: {
+  formScroll: {
+    flexShrink: 1,
+  },
+  formContent: {
+    paddingHorizontal: 22,
+    paddingBottom: 5,
+  },
+  amountCard: {
+    borderRadius: 24,
+    borderWidth: 1.5,
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 8,
+  },
+  amountMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    overflow: 'hidden',
-  },
-  inputPrefix: {
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    // color: '#666',
-    // backgroundColor: '#f5f5f5',
-  },
-  input: {
-    flex: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    fontSize: 16,
-  },
-  textArea: {
-    minHeight: 80,
-    textAlignVertical: 'top',
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-  },
-  selectButton: {
-    flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: 12,
+  },
+  typeBadge: {
+    minHeight: 32,
+    borderRadius: 11,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    gap: 5,
   },
-  selectValue: {
-    fontSize: 16,
-    // color: '#333',
-  },
-  selectPlaceholder: {
-    fontSize: 16,
-    // color: '#999',
-  },
-  errorText: {
-    color: '#F44336',
+  typeBadgeText: {
     fontSize: 12,
-    marginTop: 4,
+    lineHeight: 17,
+    fontWeight: '800',
   },
-  warningContainer: {
+  currencyCode: {
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  amountInputRow: {
+    minHeight: 76,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 152, 0, 0.1)',
-    padding: 10,
-    borderRadius: 8,
-    marginTop: 8,
+  },
+  currencySymbol: {
+    fontSize: 30,
+    lineHeight: 40,
+    fontWeight: '700',
+    marginRight: 10,
+  },
+  amountInput: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 10,
+    fontSize: 38,
+    lineHeight: 48,
+    fontWeight: '800',
+    letterSpacing: -1,
+    fontVariant: ['tabular-nums'],
+  },
+  fieldErrorRow: {
+    marginTop: 7,
+    marginHorizontal: 3,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  fieldErrorText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+  },
+  sectionLabel: {
+    marginTop: 18,
+    marginBottom: 9,
+    marginLeft: 2,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '800',
+    letterSpacing: 1.15,
+  },
+  selector: {
+    minHeight: 70,
+    borderRadius: 19,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+  },
+  dateSelector: {
+    marginTop: 10,
+  },
+  selectorIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectorCategoryIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+  },
+  selectorCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  selectorLabel: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  selectorValue: {
+    marginTop: 2,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  noteShell: {
+    minHeight: 104,
+    borderRadius: 19,
+    borderWidth: 1,
+  },
+  noteInput: {
+    minHeight: 102,
+    paddingHorizontal: 15,
+    paddingVertical: 13,
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  warningBanner: {
+    marginTop: 16,
+    borderRadius: 17,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  warningCopy: {
+    flex: 1,
+  },
+  warningTitle: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '800',
   },
   warningText: {
-    color: '#FF9800',
-    fontSize: 13,
-    marginLeft: 6,
-    flex: 1,
+    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 18,
     fontWeight: '500',
   },
-  submitButton: {
-    marginTop: 16,
-    borderRadius: 8,
+  footer: {
+    borderTopWidth: 1,
+    paddingHorizontal: 22,
+    paddingTop: 14,
+    paddingBottom: 18,
   },
-  pickerModalOverlay: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.4)',
+  editActions: {
+    flexDirection: 'row',
+    gap: 10,
   },
-  pickerContainer: {
-    // backgroundColor: 'white',
-    borderRadius: 12,
-    padding: 20,
-    width: '85%',
-    maxWidth: 400,
-    maxHeight: '70%',
+  deleteAction: {
+    flex: 0.9,
   },
-  pickerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    marginBottom: 16,
-    textAlign: 'center',
+  saveAction: {
+    flex: 1.1,
+  },
+  pickerSheet: {
+    width: '100%',
+    maxWidth: 560,
+    maxHeight: '84%',
+    alignSelf: 'center',
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    paddingTop: 12,
   },
   pickerList: {
-    maxHeight: 300,
+    flexShrink: 1,
   },
-  pickerItem: {
-    paddingVertical: 12,
+  pickerListContent: {
+    paddingHorizontal: 14,
+    paddingBottom: 8,
   },
-  pickerItemContent: {
+  pickerState: {
+    minHeight: 190,
+    paddingHorizontal: 28,
+    paddingVertical: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickerStateTitle: {
+    marginTop: 13,
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '800',
+  },
+  pickerStateText: {
+    marginTop: 10,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  emptyStateIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  categoryPickerItem: {
+    minHeight: 62,
+    marginBottom: 4,
+    borderRadius: 17,
+    borderWidth: 1,
+    paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 11,
+  },
+  pickerCategoryIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+  },
+  categoryPickerText: {
+    flex: 1,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  pickerFooter: {
+    borderTopWidth: 1,
+    paddingHorizontal: 22,
+    paddingTop: 14,
+    paddingBottom: 18,
+  },
+  editorSheet: {
+    width: '100%',
+    maxWidth: 560,
+    maxHeight: '94%',
+    alignSelf: 'center',
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    paddingTop: 12,
+  },
+  editorScroll: {
+    flexShrink: 1,
+  },
+  editorContent: {
+    paddingHorizontal: 22,
+    paddingBottom: 20,
+  },
+  previewCard: {
+    marginBottom: 20,
+    borderRadius: 19,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  previewCopy: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: 12,
+    marginRight: 8,
+  },
+  previewName: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  previewType: {
+    marginTop: 3,
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  previewLabel: {
+    fontSize: 8,
+    lineHeight: 11,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+  },
+  pickerLabel: {
+    marginTop: 3,
+    marginBottom: 12,
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '700',
+  },
+  colorGrid: {
+    marginBottom: 25,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  colorOption: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 9,
+  },
+  iconOption: {
+    width: 50,
+    height: 50,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pickerIcon: {
-    marginRight: 10,
-    width: 32,
-    height: 32,
-  },
-  pickerItemText: {
-    fontSize: 16,
-  },
-  pickerMessage: {
-    textAlign: 'center',
-    padding: 20,
-    // color: '#666',
-  },
-  pickerButton: {
-    marginTop: 16,
-  },
-  addCategoryDialog: {
+    width: 38,
+    height: 38,
     borderRadius: 12,
-    padding: 20,
-    width: '90%',
-    maxWidth: 400,
-    maxHeight: '85%',
-    alignSelf: 'center',
-  },
-  colorGridSettings: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  colorOptionSettings: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    marginBottom: 10,
-    borderWidth: 2,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  selectedColorOptionSettings: {
-    borderWidth: 3,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  iconGridSettings: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
-  iconOptionSettings: {
-    width: '22%',
-    aspectRatio: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    borderRadius: 8,
     backgroundColor: 'transparent',
   },
-  selectedIconOptionSettings: {
-    borderWidth: 2,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    marginBottom: 8,
-    marginTop: 8,
-  },
-  addCategoryActionsBar: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    paddingTop: 8,
+  editorActions: {
     borderTopWidth: 1,
-    borderColor: '#eee',
-    backgroundColor: 'transparent',
+    paddingHorizontal: 22,
+    paddingTop: 14,
+    paddingBottom: 18,
+    flexDirection: 'row',
+    gap: 10,
+  },
+  cancelEditorButton: {
+    flex: 0.85,
+  },
+  createEditorButton: {
+    flex: 1.15,
+  },
+  calendarSheet: {
+    width: '100%',
+    maxWidth: 560,
+    maxHeight: '92%',
+    alignSelf: 'center',
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    paddingTop: 12,
+  },
+  calendarScroll: {
+    flexShrink: 1,
+  },
+  calendar: {
+    marginHorizontal: 14,
+    marginBottom: 18,
+    borderRadius: 20,
+    overflow: 'hidden',
+  },
+  calendarFooter: {
+    borderTopWidth: 1,
+    paddingHorizontal: 22,
+    paddingTop: 14,
+    paddingBottom: 18,
+  },
+  pressed: {
+    opacity: 0.62,
   },
 });

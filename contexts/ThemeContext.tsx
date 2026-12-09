@@ -1,46 +1,97 @@
-import React, { createContext, useState, useEffect, useContext } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { DefaultTheme, MD3DarkTheme as PaperDarkTheme, Provider as PaperProvider } from 'react-native-paper';
+import {
+  MD3DarkTheme as PaperDarkTheme,
+  MD3LightTheme as PaperLightTheme,
+  Provider as PaperProvider,
+} from 'react-native-paper';
 
-// Define our custom themes
+/**
+ * Frugify's visual language lives here. Keeping semantic colors in the theme
+ * lets every screen stay consistent in both light and dark mode.
+ */
 export const lightTheme = {
-  ...DefaultTheme,
+  ...PaperLightTheme,
+  dark: false,
   colors: {
-    ...DefaultTheme.colors,
-    primary: '#6200ee',
-    accent: '#03dac4',
-    background: '#ffffff',
-    surface: '#ffffff',
-    text: '#000000',
-    placeholder: '#a9a9a9',
-    // Add other custom colors here
+    ...PaperLightTheme.colors,
+    primary: '#175C46',
+    onPrimary: '#FFFFFF',
+    primaryContainer: '#DDEEE6',
+    onPrimaryContainer: '#123F32',
+    secondary: '#6558C8',
+    onSecondary: '#FFFFFF',
+    accent: '#BFE8A7',
+    background: '#F4F6F3',
+    surface: '#FFFFFF',
+    surfaceVariant: '#EDF1ED',
+    elevated: '#FFFFFF',
+    text: '#17201B',
+    textSecondary: '#66716A',
+    placeholder: '#8A948E',
+    outline: '#DDE4DE',
+    border: '#E4E9E5',
+    success: '#187B57',
+    successSoft: '#E4F4EB',
+    danger: '#D95C62',
+    dangerSoft: '#FCECEE',
+    warning: '#C78522',
+    warningSoft: '#FFF3DD',
+    hero: '#173F33',
+    heroText: '#FFFFFF',
+    heroMuted: '#B8CDC3',
+    heroAccent: '#C4ECAE',
+    backdrop: 'rgba(10, 24, 18, 0.48)',
   },
 };
 
 export const darkTheme = {
   ...PaperDarkTheme,
+  dark: true,
   colors: {
     ...PaperDarkTheme.colors,
-    primary: '#bb86fc',
-    accent: '#03dac4',
-    background: '#121212',
-    surface: '#121212', // Or a slightly lighter shade like '#1e1e1e'
-    text: '#ffffff',
-    placeholder: '#a9a9a9',
-    // Add other custom colors here
+    primary: '#A8DDBD',
+    onPrimary: '#102E24',
+    primaryContainer: '#284C3E',
+    onPrimaryContainer: '#D9F2E3',
+    secondary: '#B9AEFF',
+    onSecondary: '#21174C',
+    accent: '#BFE8A7',
+    background: '#0E1310',
+    surface: '#161D19',
+    surfaceVariant: '#202923',
+    elevated: '#1C2520',
+    text: '#EDF3EF',
+    textSecondary: '#A4B0A8',
+    placeholder: '#7F8D84',
+    outline: '#354139',
+    border: '#29342D',
+    success: '#8BD5AF',
+    successSoft: '#1D372B',
+    danger: '#F0A0A5',
+    dangerSoft: '#3B2427',
+    warning: '#E7BA70',
+    warningSoft: '#382F20',
+    hero: '#1C4638',
+    heroText: '#FFFFFF',
+    heroMuted: '#B8CDC3',
+    heroAccent: '#C4ECAE',
+    backdrop: 'rgba(0, 0, 0, 0.68)'
   },
 };
 
+export type AppTheme = typeof lightTheme;
+
 interface ThemeContextData {
   isDarkMode: boolean;
-  theme: typeof lightTheme | typeof darkTheme;
+  theme: AppTheme;
   toggleTheme: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextData>({} as ThemeContextData);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [isDarkMode, setIsDarkMode] = useState<boolean>(false);
+  const [isDarkMode, setIsDarkMode] = useState(false);
 
   useEffect(() => {
     const loadThemePreference = async () => {
@@ -49,8 +100,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (storedPreference !== null) {
           setIsDarkMode(JSON.parse(storedPreference));
         }
-      } catch (e) {
-        console.error("Failed to load theme preference from storage", e);
+      } catch (error) {
+        console.error('Failed to load theme preference from storage', error);
       }
     };
 
@@ -62,18 +113,16 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsDarkMode(newMode);
     try {
       await AsyncStorage.setItem('themePreference', JSON.stringify(newMode));
-    } catch (e) {
-      console.error("Failed to save theme preference to storage", e);
+    } catch (error) {
+      console.error('Failed to save theme preference to storage', error);
     }
   };
 
-  const theme = isDarkMode ? darkTheme : lightTheme;
+  const theme = (isDarkMode ? darkTheme : lightTheme) as AppTheme;
 
   return (
     <ThemeContext.Provider value={{ isDarkMode, theme, toggleTheme }}>
-      <PaperProvider theme={theme}>
-        {children}
-      </PaperProvider>
+      <PaperProvider theme={theme}>{children}</PaperProvider>
     </ThemeContext.Provider>
   );
 };

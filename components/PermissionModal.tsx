@@ -1,14 +1,15 @@
 import React from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
   Modal,
-  Dimensions,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../contexts/ThemeContext';
+import { AppButton } from './ui';
 
 interface PermissionModalProps {
   visible: boolean;
@@ -18,8 +19,6 @@ interface PermissionModalProps {
   onCancel: () => void;
   onDontAskAgain: () => void;
 }
-
-const { width } = Dimensions.get('window');
 
 export default function PermissionModal({
   visible,
@@ -37,62 +36,62 @@ export default function PermissionModal({
       transparent
       animationType="fade"
       statusBarTranslucent
+      onRequestClose={onCancel}
     >
-      <View style={styles.overlay}>
-        <View style={[
-          styles.container,
-          {
-            backgroundColor: theme.colors.surface,
-            shadowColor: theme.colors.text,
-          }
-        ]}>
-          <View style={styles.header}>
-            <View style={[styles.iconContainer, { backgroundColor: theme.colors.primary + '20' }]}>
-              <MaterialCommunityIcons
-                name="bell-ring"
-                size={32}
-                color={theme.colors.primary}
+      <SafeAreaView
+        edges={['top', 'bottom']}
+        style={[styles.overlay, { backgroundColor: theme.colors.backdrop }]}
+      >
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.overlayContent}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
+          <View style={[styles.container, { backgroundColor: theme.colors.surface }]}>
+            <View style={styles.header}>
+              <View style={[styles.iconContainer, { backgroundColor: theme.colors.primaryContainer }]}>
+                <MaterialCommunityIcons
+                  name="bell-ring-outline"
+                  size={32}
+                  color={theme.colors.primary}
+                />
+              </View>
+              <Text
+                style={[styles.title, { color: theme.colors.text }]}
+                accessibilityRole="header"
+              >
+                {title}
+              </Text>
+            </View>
+
+            <Text style={[styles.message, { color: theme.colors.textSecondary }]}>
+              {message}
+            </Text>
+
+            <View style={styles.buttonContainer}>
+              <AppButton
+                label="Allow"
+                icon="check"
+                onPress={onAllow}
+                style={styles.button}
+              />
+              <AppButton
+                label="Cancel"
+                variant="outline"
+                onPress={onCancel}
+                style={styles.button}
+              />
+              <AppButton
+                label="Don't Ask Again"
+                variant="ghost"
+                onPress={onDontAskAgain}
+                style={styles.button}
               />
             </View>
-            <Text style={[styles.title, { color: theme.colors.text }]}>
-              {title}
-            </Text>
           </View>
-
-          <Text style={[styles.message, { color: theme.colors.text }]}>
-            {message}
-          </Text>
-
-          <View style={styles.buttonContainer}>
-            <TouchableOpacity
-              style={[styles.button, styles.secondaryButton, { borderColor: theme.colors.primary + '40' }]}
-              onPress={onDontAskAgain}
-            >
-              <Text style={[styles.buttonText, { color: theme.colors.text }]}>
-                Don't Ask Again
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.button, styles.secondaryButton, { borderColor: theme.colors.primary + '40' }]}
-              onPress={onCancel}
-            >
-              <Text style={[styles.buttonText, { color: theme.colors.text }]}>
-                Cancel
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.button, styles.primaryButton, { backgroundColor: theme.colors.primary }]}
-              onPress={onAllow}
-            >
-              <Text style={[styles.buttonText, styles.primaryButtonText]}>
-                Allow
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
+        </ScrollView>
+      </SafeAreaView>
     </Modal>
   );
 }
@@ -100,69 +99,61 @@ export default function PermissionModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
     paddingHorizontal: 20,
   },
+  scrollView: {
+    width: '100%',
+  },
+  overlayContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 24,
+  },
   container: {
-    width: width - 40,
-    maxWidth: 400,
-    borderRadius: 16,
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 28,
     padding: 24,
-    elevation: 8,
+    elevation: 4,
+    shadowColor: '#000000',
     shadowOffset: {
       width: 0,
-      height: 4,
+      height: 8,
     },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
   },
   header: {
     alignItems: 'center',
     marginBottom: 16,
   },
   iconContainer: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 68,
+    height: 68,
+    borderRadius: 23,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 16,
   },
   title: {
-    fontSize: 20,
-    fontWeight: '600',
+    fontSize: 23,
+    lineHeight: 30,
+    fontWeight: '800',
+    letterSpacing: -0.5,
     textAlign: 'center',
   },
   message: {
-    fontSize: 16,
-    lineHeight: 24,
+    fontSize: 15,
+    lineHeight: 23,
     textAlign: 'center',
-    marginBottom: 24,
-    opacity: 0.8,
+    marginBottom: 26,
   },
   buttonContainer: {
-    flexDirection: 'column',
-    gap: 12,
+    gap: 11,
   },
   button: {
-    height: 48,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  secondaryButton: {
-    borderWidth: 1,
-  },
-  primaryButton: {
-    // backgroundColor will be set dynamically
-  },
-  buttonText: {
-    fontSize: 16,
-    fontWeight: '500',
-  },
-  primaryButtonText: {
-    color: '#ffffff',
+    minHeight: 54,
+    borderRadius: 18,
   },
 });
