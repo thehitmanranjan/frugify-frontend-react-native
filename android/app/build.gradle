@@ -80,15 +80,15 @@ def jscFlavor = 'org.webkit:android-jsc:+'
 android {
     ndkVersion rootProject.ext.ndkVersion
 
-    buildToolsVersion "35.0.0"
-    compileSdk 35
+    buildToolsVersion "36.0.0"
+    compileSdk 36
 
     namespace 'com.thehitmanranjan.frugify'
     defaultConfig {
         applicationId 'com.thehitmanranjan.frugify'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 18
+        versionCode 19
         versionName "2.0.0"
 
         buildConfigField("boolean", "REACT_NATIVE_UNSTABLE_USE_RUNTIME_SCHEDULER_ALWAYS", (findProperty("reactNative.unstable_useRuntimeSchedulerAlways") ?: true).toString())
