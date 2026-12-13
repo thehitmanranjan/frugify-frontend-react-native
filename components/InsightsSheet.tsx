@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -14,11 +14,14 @@ import {
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Markdown from 'react-native-markdown-display';
 import { useInsightsQuery } from '../hooks/useInsightsQuery';
 import { useTheme } from '../contexts/ThemeContext';
 import SpeechToTextMic from './SpeechToTextMic';
 import AISparkleIcon from './AISparkleIcon';
 import { ErrorBanner, SheetHeader } from './ui';
+
+type AppTheme = ReturnType<typeof useTheme>['theme'];
 
 interface InsightsSheetProps {
   isVisible: boolean;
@@ -77,6 +80,109 @@ function TypingDots({ color }: { color: string }) {
   );
 }
 
+function AIMarkdown({ text, theme }: { text: string; theme: AppTheme }) {
+  const markdownStyle = useMemo(
+    () => ({
+      body: { color: theme.colors.text, fontSize: 15, lineHeight: 22 },
+      paragraph: { marginTop: 0, marginBottom: 10 },
+      strong: { fontWeight: '800' as const },
+      em: { fontStyle: 'italic' as const },
+      bullet_list: { marginVertical: 2 },
+      ordered_list: { marginVertical: 2 },
+      list_item: { marginVertical: 3 },
+      bullet_list_icon: { color: theme.colors.primary, marginTop: 2, marginRight: 8 },
+      ordered_list_icon: { color: theme.colors.primary, marginTop: 0, marginRight: 8 },
+      blockquote: {
+        backgroundColor: theme.colors.surface,
+        borderLeftColor: theme.colors.primary,
+        borderLeftWidth: 3,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 10,
+        marginVertical: 6,
+      },
+      code_inline: {
+        backgroundColor: theme.colors.surface,
+        color: theme.colors.primary,
+        paddingHorizontal: 5,
+        paddingVertical: 1,
+        borderRadius: 6,
+        fontSize: 13,
+      },
+      fence: {
+        backgroundColor: theme.colors.surface,
+        borderColor: theme.colors.border,
+        borderWidth: 1,
+        borderRadius: 10,
+        padding: 10,
+        color: theme.colors.text,
+        fontSize: 13,
+      },
+      hr: { backgroundColor: theme.colors.border, height: 1, marginVertical: 10 },
+      table: {
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: 12,
+        marginVertical: 10,
+      },
+      thead: { backgroundColor: theme.colors.surface },
+      tr: { borderBottomWidth: 1, borderColor: theme.colors.border },
+      th: { paddingVertical: 8, paddingHorizontal: 10 },
+      td: { paddingVertical: 8, paddingHorizontal: 10 },
+    }),
+    [theme]
+  );
+
+  const rules = useMemo(() => {
+    const alignFor = (node: any): 'left' | 'right' | 'center' => {
+      const style = node?.attributes?.style;
+      const match = typeof style === 'string' ? style.match(/text-align\s*:\s*(\w+)/) : null;
+      return (match?.[1] as 'left' | 'right' | 'center') ?? 'left';
+    };
+
+    return {
+      th: (node: any, children: React.ReactNode, _parent: any, styles: any) => (
+        <View key={node.key} style={styles._VIEW_SAFE_th}>
+          <Text
+            style={{
+              color: theme.colors.textSecondary,
+              fontSize: 11,
+              lineHeight: 15,
+              fontWeight: '700',
+              letterSpacing: 0.5,
+              textTransform: 'uppercase',
+              textAlign: alignFor(node),
+            }}
+          >
+            {children}
+          </Text>
+        </View>
+      ),
+      td: (node: any, children: React.ReactNode, _parent: any, styles: any) => (
+        <View key={node.key} style={styles._VIEW_SAFE_td}>
+          <Text
+            style={{
+              color: theme.colors.text,
+              fontSize: 14,
+              lineHeight: 20,
+              textAlign: alignFor(node),
+            }}
+          >
+            {children}
+          </Text>
+        </View>
+      ),
+    };
+  }, [theme]);
+
+  return (
+    <Markdown style={markdownStyle} rules={rules}>
+      {text}
+    </Markdown>
+  );
+}
+
+
 export default function InsightsSheet({ isVisible, onClose }: InsightsSheetProps) {
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
@@ -85,6 +191,11 @@ export default function InsightsSheet({ isVisible, onClose }: InsightsSheetProps
   const insightsMutation = useInsightsQuery();
   const { theme } = useTheme();
   const listRef = useRef<FlatList<Message>>(null);
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const [contentHeight, setContentHeight] = useState(0);
+  // Only bottom-align the conversation while it fits; with justifyContent
+  // 'flex-end' on overflowing content, the top of a long answer gets clipped.
+  const contentFits = contentHeight <= viewportHeight + 1;
 
   const handleSend = async () => {
     const transcript = input.trim();
@@ -133,7 +244,12 @@ export default function InsightsSheet({ isVisible, onClose }: InsightsSheetProps
             <AISparkleIcon size={19} color={theme.colors.primary} />
           )}
         </View>
-        <View style={styles.messageContainer}>
+        <View
+          style={[
+            styles.messageContainer,
+            isUser ? styles.userMessageContainer : styles.aiMessageContainer,
+          ]}
+        >
           <View
             style={[
               styles.bubble,
@@ -143,19 +259,24 @@ export default function InsightsSheet({ isVisible, onClose }: InsightsSheetProps
                     backgroundColor: theme.colors.surfaceVariant,
                     borderColor: theme.colors.border,
                     borderTopLeftRadius: 7,
+                    paddingVertical: 13,
+                    paddingHorizontal: 14,
                   },
             ]}
           >
-            <Text
-              style={[
-                styles.bubbleText,
-                { color: isUser ? theme.colors.onPrimary : theme.colors.text },
-              ]}
-              selectable
-              accessibilityLabel={`${isUser ? 'You' : 'Frugify Insights'}: ${item.text}`}
-            >
-              {item.text}
-            </Text>
+            {isUser ? (
+              <Text
+                style={[styles.bubbleText, { color: theme.colors.onPrimary }]}
+                selectable
+                accessibilityLabel={`You: ${item.text}`}
+              >
+                {item.text}
+              </Text>
+            ) : (
+              <View accessibilityLabel={`Frugify Insights: ${item.text}`}>
+                <AIMarkdown text={item.text} theme={theme} />
+              </View>
+            )}
           </View>
         </View>
       </View>
@@ -267,12 +388,19 @@ export default function InsightsSheet({ isVisible, onClose }: InsightsSheetProps
                 ListEmptyComponent={emptyConversation}
                 contentContainerStyle={[
                   styles.chatContent,
-                  displayedMessages.length === 0 ? styles.emptyChatContent : styles.conversationContent,
+                  displayedMessages.length === 0
+                    ? styles.emptyChatContent
+                    : [
+                        styles.conversationContent,
+                        contentFits && styles.conversationContentBottomAligned,
+                      ],
                 ]}
                 style={styles.chatList}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
-                onContentSizeChange={() => {
+                onLayout={event => setViewportHeight(event.nativeEvent.layout.height)}
+                onContentSizeChange={(_, height) => {
+                  setContentHeight(height);
                   if (displayedMessages.length > 0) {
                     listRef.current?.scrollToEnd({ animated: true });
                   }
@@ -369,8 +497,10 @@ const styles = StyleSheet.create({
     paddingBottom: 18,
   },
   conversationContent: {
-    justifyContent: 'flex-end',
     paddingTop: 4,
+  },
+  conversationContentBottomAligned: {
+    justifyContent: 'flex-end',
   },
   emptyChatContent: {
     justifyContent: 'center',
@@ -446,8 +576,14 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   messageContainer: {
-    maxWidth: '82%',
     flexShrink: 1,
+  },
+  userMessageContainer: {
+    maxWidth: '82%',
+  },
+  aiMessageContainer: {
+    flex: 1,
+    maxWidth: '100%',
   },
   bubble: {
     borderRadius: 22,

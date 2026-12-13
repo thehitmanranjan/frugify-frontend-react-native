@@ -147,10 +147,55 @@ class Database {
           reject(error);
         },
         () => {
-          console.log('Database initialized');
-          resolve();
+          this._resetLegacySyncState()
+            .then(() => {
+              console.log('Database initialized');
+              resolve();
+            })
+            .catch(error => {
+              console.error('Local cache reset error:', error);
+              resolve();
+            });
         }
       );
+    });
+  }
+
+  /**
+   * One-time cleanup for devices that ran the experimental local-first sync.
+   * The server is the source of truth again; stale local rows were causing
+   * duplicate transactions and categories to appear as "Unknown".
+   */
+  private _getUserVersion(): Promise<number> {
+    return new Promise(resolve => {
+      this.db!.transaction(tx => {
+        tx.executeSql('PRAGMA user_version', [], (_, result) => {
+          resolve(Number(result.rows.item(0).user_version) || 0);
+        });
+      });
+    });
+  }
+
+  private _resetLegacySyncState(): Promise<void> {
+    return this._getUserVersion().then(version => {
+      if (version >= 2) {
+        return;
+      }
+
+      return new Promise<void>((resolve, reject) => {
+        this.db!.transaction(
+          tx => {
+            tx.executeSql('DELETE FROM transactions');
+            tx.executeSql('DROP TABLE IF EXISTS sync_state');
+            tx.executeSql('PRAGMA user_version = 2');
+          },
+          error => reject(error),
+          () => {
+            console.log('Cleared legacy local transaction cache (one-time rollback reset)');
+            resolve();
+          }
+        );
+      });
     });
   }
 

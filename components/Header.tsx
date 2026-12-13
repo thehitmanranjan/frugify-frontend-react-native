@@ -123,17 +123,18 @@ export default function Header({ showBackButton = false, title, subtitle, onBack
       try {
         const response = await apiRequest<ApiSearchResponse>(
           'GET',
-          `/api/search/transactions?query=${encodeURIComponent(query)}`
+          `/api/search/transactions?query=${encodeURIComponent(query)}&limit=${MAX_DISPLAYED_RESULTS}`
         );
         const incomeKeywords = ['salary', 'income', 'bonus', 'interest', 'dividend', 'refund', 'cashback'];
         const transformedResults: SearchResult[] = response.results
-          .filter((result) => result.score >= 0.5)
           .slice(0, MAX_DISPLAYED_RESULTS)
           .map((result) => ({
             id: result.content.id,
             description: result.content.description,
             amount: result.content.amount,
-            type: incomeKeywords.some((keyword) => result.content.categoryName.toLowerCase().includes(keyword))
+            type: incomeKeywords.some((keyword) =>
+              (result.content.categoryName || '').toLowerCase().includes(keyword)
+            )
               ? 'income'
               : 'expense',
             category: result.content.categoryName,

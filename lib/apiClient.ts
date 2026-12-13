@@ -28,6 +28,25 @@ async function throwIfResNotOk(res: Response) {
 }
 
 /**
+ * Retrieves the stored JWT, if any.
+ */
+async function getAuthToken(): Promise<string | null> {
+  try {
+    const tokenDataString = await AsyncStorage.getItem('userToken');
+    if (!tokenDataString) return null;
+    try {
+      const tokenData = JSON.parse(tokenDataString);
+      return typeof tokenData === 'string' ? tokenData : tokenData.token;
+    } catch {
+      return tokenDataString;
+    }
+  } catch (e) {
+    console.error('Error retrieving token from AsyncStorage', e);
+    return null;
+  }
+}
+
+/**
  * Generic API request function
  */
 export async function apiRequest<T>(
@@ -43,22 +62,11 @@ export async function apiRequest<T>(
   
   console.log(`API Request: ${method} ${url}`);
 
-  // Retrieve token from AsyncStorage
-  let token: string | null = null;
-  try {
-    const tokenDataString = await AsyncStorage.getItem('userToken');
-    if (tokenDataString) {
-      // If token is stored as JSON, parse it, else use as string
-      try {
-        const tokenData = JSON.parse(tokenDataString);
-        token = typeof tokenData === 'string' ? tokenData : tokenData.token;
-      } catch {
-        token = tokenDataString;
-      }
-    }
-  } catch (e) {
-    console.error('Error retrieving token from AsyncStorage', e);
-  }
+  const token = await getAuthToken();
+
+  // Never let a stalled request leave the UI spinning forever.
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
 
   const config: RequestInit = {
     method,
@@ -69,6 +77,7 @@ export async function apiRequest<T>(
     },
     // In web browsers, 'include' can cause CORS issues, 'same-origin' is safer
     credentials: 'same-origin',
+    signal: controller.signal,
     // Don't set mode for default behavior
     ...options,
   };
@@ -107,7 +116,11 @@ export async function apiRequest<T>(
     }
   } catch (error: any) { // Using any for simplicity in error handling
     console.error(`Error in API request to ${endpoint}:`, error);
-    
+
+    if (error?.name === 'AbortError') {
+      throw new Error('The server took too long to respond. Please try again.');
+    }
+
     // Add more context for different error types
     if (error.message.includes('Failed to fetch') || error.message.includes('NetworkError')) {
       console.error('Network error - check internet connection');
@@ -118,7 +131,36 @@ export async function apiRequest<T>(
     }
     
     throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
+}
+
+/**
+ * Uploads multipart form data (e.g. a voice recording) with the stored JWT.
+ * Content-Type is intentionally omitted so fetch sets the multipart boundary.
+ */
+export async function apiUpload<T>(endpoint: string, formData: FormData): Promise<T> {
+  const url = `${API_BASE_URL}${endpoint}`;
+  console.log(`API Upload: POST ${url}`);
+
+  const token = await getAuthToken();
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: formData,
+    credentials: 'same-origin',
+  });
+
+  if (response.status === 0) {
+    throw new Error('Network error - possible CORS issue');
+  }
+
+  await throwIfResNotOk(response);
+  return response.json();
 }
 
 /**

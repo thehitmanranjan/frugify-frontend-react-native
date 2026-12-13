@@ -10,8 +10,9 @@ import {
 import { Audio } from 'expo-av';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
+import { apiUpload } from '../lib/apiClient';
 
-const DEEPGRAM_API_KEY = '47246cbc117731cfd2833b78c6c70c62527597a7'; // Replace with your Deepgram API Key
+const MAX_RECORDING_SECONDS = 60;
 
 interface SpeechToTextMicProps {
   onTranscription?: (transcript: string) => void;
@@ -19,11 +20,19 @@ interface SpeechToTextMicProps {
   backgroundColor?: string;
 }
 
+function formatElapsed(seconds: number) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 export default function SpeechToTextMic({ onTranscription, size = 32, backgroundColor }: SpeechToTextMicProps) {
   const [recording, setRecording] = useState<Audio.Recording | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState('');
   const recordingRef = useRef<Audio.Recording | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const autoStopRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopRecordingRef = useRef<() => void>(() => {});
   const pulse = useRef(new Animated.Value(0)).current;
   const { theme } = useTheme();
   const isRecording = recording !== null;
@@ -50,6 +59,28 @@ export default function SpeechToTextMic({ onTranscription, size = 32, background
     return () => animation.stop();
   }, [isRecording, pulse]);
 
+  const clearTimers = () => {
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+    if (autoStopRef.current) {
+      clearTimeout(autoStopRef.current);
+      autoStopRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearTimers();
+      const rec = recordingRef.current;
+      recordingRef.current = null;
+      if (rec) {
+        rec.stopAndUnloadAsync().catch(() => undefined);
+      }
+    };
+  }, []);
+
   const startRecording = async () => {
     try {
       setError('');
@@ -63,47 +94,73 @@ export default function SpeechToTextMic({ onTranscription, size = 32, background
       );
       setRecording(recording);
       recordingRef.current = recording;
+      setElapsed(0);
+
+      intervalRef.current = setInterval(() => {
+        setElapsed(previous => Math.min(previous + 1, MAX_RECORDING_SECONDS));
+      }, 1000);
+      // Hard cap so a monologue can never turn into a huge upload.
+      autoStopRef.current = setTimeout(() => {
+        stopRecordingRef.current();
+      }, MAX_RECORDING_SECONDS * 1000);
     } catch (err) {
       setError('Could not start recording.');
     }
   };
 
-  const stopRecording = async () => {
-    setIsLoading(true);
+  const sendForTranscription = async (uri: string) => {
     try {
-      const rec = recordingRef.current;
-      if (!rec) return;
-      await rec.stopAndUnloadAsync();
-      const uri = rec.getURI();
-      setRecording(null);
-      recordingRef.current = null;
-      await sendToDeepgram(uri!);
-    } catch (err) {
-      setError('Could not stop recording.');
+      const name = uri.split('/').pop() || 'recording.m4a';
+      const extension = name.split('.').pop()?.toLowerCase();
+      const type =
+        extension === 'caf'
+          ? 'audio/x-caf'
+          : extension === '3gp'
+            ? 'audio/3gpp'
+            : 'audio/mp4';
+
+      const formData = new FormData();
+      // React Native's FormData accepts this file descriptor shape.
+      formData.append('audio', { uri, name, type } as any);
+
+      const result = await apiUpload<{ transcript?: string }>(
+        '/api/speech/transcribe',
+        formData
+      );
+      const transcript = (result.transcript || '').trim();
+      if (!transcript) {
+        setError('No speech detected. Please try again.');
+        return;
+      }
+      if (onTranscription) onTranscription(transcript);
+    } catch (err: any) {
+      setError(err?.message || 'Transcription failed.');
     }
-    setIsLoading(false);
   };
 
-  const sendToDeepgram = async (uri: string) => {
+  const stopRecording = async () => {
+    const rec = recordingRef.current;
+    if (!rec) return;
+
+    recordingRef.current = null;
+    clearTimers();
+    setIsLoading(true);
+    setRecording(null);
+
     try {
-      const response = await fetch(uri);
-      const blob = await response.blob();
-      // Use Deepgram's 'nova' model (latest) with 'en-IN' (English, Indian accent)
-      const deepgramRes = await fetch('https://api.deepgram.com/v1/listen?language=en-IN&model=nova', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Token ${DEEPGRAM_API_KEY}`,
-          'Content-Type': 'audio/wav',
-        },
-        body: blob,
-      });
-      const result = await deepgramRes.json();
-      const transcript = result.results?.channels?.[0]?.alternatives?.[0]?.transcript || '';
-      if (onTranscription) onTranscription(transcript);
+      await rec.stopAndUnloadAsync();
+      const uri = rec.getURI();
+      if (uri) {
+        await sendForTranscription(uri);
+      }
     } catch (err) {
-      setError('Transcription failed.');
+      setError('Could not stop recording.');
+    } finally {
+      setIsLoading(false);
     }
   };
+
+  stopRecordingRef.current = stopRecording;
 
   const accessibilityLabel = isLoading
     ? 'Transcribing recording'
@@ -168,7 +225,7 @@ export default function SpeechToTextMic({ onTranscription, size = 32, background
             style={[styles.statusText, { color: foregroundColor }]}
             accessibilityLiveRegion="polite"
           >
-            {isLoading ? 'Transcribing…' : 'Stop'}
+            {isLoading ? 'Transcribing…' : `Stop · ${formatElapsed(elapsed)}`}
           </Text>
         )}
       </Pressable>
