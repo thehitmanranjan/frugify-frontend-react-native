@@ -33,6 +33,7 @@ import { CATEGORY_COLORS, CATEGORY_ICONS } from '../lib/categoryVisuals';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
 import { apiRequest } from '../lib/apiClient';
 import CategoryIcon from './CategoryIcon';
+import CalculatorSheet from './CalculatorSheet';
 import { AppButton, FormInput, SheetHeader } from './ui';
 
 interface AddTransactionSheetProps {
@@ -72,6 +73,7 @@ export default function AddTransactionSheet({
   const [showCalendar, setShowCalendar] = useState(false);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [showAddCategory, setShowAddCategory] = useState(false);
+  const [calculatorVisible, setCalculatorVisible] = useState(false);
 
   // Note suggestions from transaction history (search index).
   const [suggestionsVisible, setSuggestionsVisible] = useState(false);
@@ -444,6 +446,26 @@ export default function AddTransactionSheet({
                     accessibilityLabel={`${typeLabel} amount in Indian rupees`}
                     accessibilityHint="Enter an amount greater than zero"
                   />
+                  <Pressable
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setCalculatorVisible(true);
+                    }}
+                    style={({ pressed }) => [
+                      styles.calculatorButton,
+                      { backgroundColor: theme.colors.surface },
+                      pressed && styles.pressed,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open amount calculator"
+                    hitSlop={6}
+                  >
+                    <MaterialCommunityIcons
+                      name="calculator-variant-outline"
+                      size={22}
+                      color={typeColor}
+                    />
+                  </Pressable>
                 </View>
               </View>
               {!!errors.amount && renderFieldError(errors.amount)}
@@ -659,6 +681,16 @@ export default function AddTransactionSheet({
           </SafeAreaView>
         </KeyboardAvoidingView>
       </SafeAreaView>
+
+      <CalculatorSheet
+        isVisible={calculatorVisible}
+        initialValue={amount}
+        onClose={() => setCalculatorVisible(false)}
+        onApply={(value) => {
+          setAmount(value);
+          setErrors(previous => ({ ...previous, amount: '' }));
+        }}
+      />
 
       {/* Category Picker Modal */}
       <Modal
@@ -1034,12 +1066,19 @@ const styles = StyleSheet.create({
   amountInput: {
     flex: 1,
     minWidth: 0,
-    paddingVertical: 10,
-    fontSize: 38,
+    paddingVertical: 10,    fontSize: 38,
     lineHeight: 48,
     fontWeight: '800',
     letterSpacing: -1,
     fontVariant: ['tabular-nums'],
+  },
+  calculatorButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
   },
   fieldErrorRow: {
     marginTop: 7,
