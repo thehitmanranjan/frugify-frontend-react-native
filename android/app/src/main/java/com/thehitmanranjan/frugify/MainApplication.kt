@@ -30,6 +30,7 @@ class MainApplication : Application(), ReactApplication {
             val packages = PackageList(this).packages
             // Add your manual packages here
             packages.add(NotificationPackage()) // Add this line
+            packages.add(ShareIntentPackage())
             return packages
           }
 

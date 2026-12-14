@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -18,6 +19,7 @@ import BudgetSummary from '../components/BudgetSummary';
 import DashboardBudgets from '../components/DashboardBudgets';
 import AddTransactionSheet from '../components/AddTransactionSheet';
 import SpeechToTextSheet from '../components/SpeechToTextSheet';
+import ImportTransactionsSheet from '../components/ImportTransactionsSheet';
 import SyncStatusIndicator from '../components/SyncStatusIndicator';
 import TransactionSyncBadge from '../components/TransactionSyncBadge';
 import CategoryIcon from '../components/CategoryIcon';
@@ -31,6 +33,13 @@ import { useSync } from '../contexts/SyncContext';
 import { formatTransactionDate, getProRataBudget, getQueryTimeFormat } from '../lib/date-utils';
 import { formatTransactionAmount } from '../lib/formatters';
 import { useLocalBudgets } from '../hooks/useBudgets';
+import {
+  getClipboardText,
+  getInitialShare,
+  recognizeSharedImage,
+  subscribeToShares,
+  SharedContent,
+} from '../lib/shareIntent';
 import type { TransactionWithCategory } from '../hooks/useTransactions';
 
 type CategoryGroup = {
@@ -47,6 +56,8 @@ export default function HomeScreen() {
   const [transactionType, setTransactionType] = useState<'expense' | 'income'>('expense');
   const [selectedTransaction, setSelectedTransaction] = useState<TransactionWithCategory | null>(null);
   const [speechSheetVisible, setSpeechSheetVisible] = useState(false);
+  const [importSheetVisible, setImportSheetVisible] = useState(false);
+  const [importText, setImportText] = useState('');
   const [expandedCategories, setExpandedCategories] = useState<string[]>([]);
 
   const { timeRange, startDate, endDate } = useDate();
@@ -72,6 +83,45 @@ export default function HomeScreen() {
     setTransactionType(transaction.category.type === 'income' ? 'income' : 'expense');
     setSelectedTransaction(transaction);
     setAddTransactionVisible(true);
+  };
+
+  const openImportWithContent = useCallback(async (content: SharedContent) => {
+    try {
+      const text =
+        content.type === 'text' ? content.text : await recognizeSharedImage(content.imageUri);
+      if (!text || !text.trim()) {
+        Alert.alert('Could not read that', 'We could not find transaction text in the shared item.');
+        return;
+      }
+      setImportText(text);
+      setImportSheetVisible(true);
+    } catch (error) {
+      console.warn('Could not import shared content:', error);
+      Alert.alert('Could not import', 'Please try sharing the text again.');
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    getInitialShare().then(content => {
+      if (active && content) openImportWithContent(content);
+    });
+
+    const unsubscribe = subscribeToShares(content => {
+      if (active) openImportWithContent(content);
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [openImportWithContent]);
+
+  const handleImportPress = async () => {
+    const clipboard = await getClipboardText();
+    setImportText(clipboard || '');
+    setImportSheetVisible(true);
   };
 
   useEffect(() => {
@@ -223,6 +273,18 @@ export default function HomeScreen() {
     <View style={[styles.quickActions, { bottom: Math.max(insets.bottom, 8) + 86 }]} pointerEvents="box-none">
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel="Import from clipboard or share"
+        onPress={handleImportPress}
+        style={({ pressed }) => [
+          styles.voiceButton,
+          { backgroundColor: theme.colors.elevated, borderColor: theme.colors.border, shadowColor: theme.colors.text },
+          pressed && styles.actionPressed,
+        ]}
+      >
+        <MaterialCommunityIcons name="content-paste" size={21} color={theme.colors.primary} />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
         accessibilityLabel="Add transaction by voice"
         onPress={() => setSpeechSheetVisible(true)}
         style={({ pressed }) => [
@@ -271,6 +333,11 @@ export default function HomeScreen() {
         transaction={selectedTransaction}
       />
       <SpeechToTextSheet isVisible={speechSheetVisible} onClose={() => setSpeechSheetVisible(false)} />
+      <ImportTransactionsSheet
+        isVisible={importSheetVisible}
+        initialText={importText}
+        onClose={() => setImportSheetVisible(false)}
+      />
     </>
   );
 
