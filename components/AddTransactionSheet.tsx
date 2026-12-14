@@ -31,6 +31,7 @@ import { useCombinedSummary } from '../hooks/useCombinedTransactions';
 import { getQueryTimeFormat } from '../lib/date-utils';
 import { CATEGORY_COLORS, CATEGORY_ICONS } from '../lib/categoryVisuals';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
+import { apiRequest } from '../lib/apiClient';
 import CategoryIcon from './CategoryIcon';
 import { AppButton, FormInput, SheetHeader } from './ui';
 
@@ -71,6 +72,61 @@ export default function AddTransactionSheet({
   const [showCalendar, setShowCalendar] = useState(false);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [showAddCategory, setShowAddCategory] = useState(false);
+
+  // Note suggestions from transaction history (search index).
+  const [suggestionsVisible, setSuggestionsVisible] = useState(false);
+  const [noteSuggestions, setNoteSuggestions] = useState<string[]>([]);
+  const [noteBlockY, setNoteBlockY] = useState(0);
+  const suggestionRequestRef = useRef(0);
+
+  useEffect(() => {
+    const query = description.trim();
+    if (!isVisible || !suggestionsVisible || query.length < 2) {
+      setNoteSuggestions([]);
+      return;
+    }
+
+    const requestId = ++suggestionRequestRef.current;
+    const timer = setTimeout(async () => {
+      try {
+        const response = await apiRequest<{
+          results?: Array<{ content?: { description?: string | null } }>;
+        }>(
+          'GET',
+          `/api/search/transactions?query=${encodeURIComponent(query)}&limit=12`
+        );
+
+        if (suggestionRequestRef.current !== requestId) return;
+
+        const seen = new Set<string>();
+        const suggestions: string[] = [];
+        for (const result of response.results || []) {
+          const text = (result.content?.description || '').trim();
+          const key = text.toLowerCase();
+          if (!text || seen.has(key) || key === query.toLowerCase()) continue;
+          seen.add(key);
+          suggestions.push(text);
+          if (suggestions.length >= 5) break;
+        }
+        setNoteSuggestions(suggestions);
+      } catch (error) {
+        if (suggestionRequestRef.current === requestId) {
+          setNoteSuggestions([]);
+        }
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [description, isVisible, suggestionsVisible]);
+
+  // Keep the input and its suggestions visible together above the keyboard.
+  useEffect(() => {
+    if (!suggestionsVisible || noteSuggestions.length === 0) return;
+    const timer = setTimeout(() => {
+      formScrollRef.current?.scrollTo({ y: Math.max(0, noteBlockY - 20), animated: true });
+    }, 90);
+    return () => clearTimeout(timer);
+  }, [suggestionsVisible, noteSuggestions.length, noteBlockY]);
 
   // New category form state
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -278,6 +334,33 @@ export default function AddTransactionSheet({
   const isDeleting = deleteTransaction.isPending || deleteTransactionLocal.isPending;
   const keyboardHeight = useKeyboardHeight();
 
+  // Hide the history panel when the keyboard is dismissed (e.g. Android back).
+
+  const handleSheetBack = () => {
+    if (showCategoryPicker) {
+      setShowCategoryPicker(false);
+      return;
+    }
+    if (showAddCategory) {
+      setShowAddCategory(false);
+      return;
+    }
+    if (showCalendar) {
+      setShowCalendar(false);
+      return;
+    }
+    if (keyboardHeight > 0 || Keyboard.isVisible?.()) {
+      Keyboard.dismiss();
+      setSuggestionsVisible(false);
+      return;
+    }
+    if (suggestionsVisible) {
+      setSuggestionsVisible(false);
+      return;
+    }
+    onClose();
+  };
+
   const renderFieldError = (message: string) => (
     <View style={styles.fieldErrorRow} accessibilityLiveRegion="polite">
       <MaterialCommunityIcons name="alert-circle-outline" size={15} color={theme.colors.danger} />
@@ -291,7 +374,7 @@ export default function AddTransactionSheet({
       transparent
       animationType="slide"
       statusBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={handleSheetBack}
     >
       <SafeAreaView
         edges={['top']}
@@ -322,7 +405,7 @@ export default function AddTransactionSheet({
               style={styles.formScroll}
               contentContainerStyle={styles.formContent}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'none'}
               automaticallyAdjustKeyboardInsets
               showsVerticalScrollIndicator={false}
             >
@@ -437,6 +520,7 @@ export default function AddTransactionSheet({
 
               <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>NOTE (OPTIONAL)</Text>
               <View
+                onLayout={(event) => setNoteBlockY(event.nativeEvent.layout.y)}
                 style={[
                   styles.noteShell,
                   { backgroundColor: theme.colors.surfaceVariant, borderColor: theme.colors.border },
@@ -448,13 +532,80 @@ export default function AddTransactionSheet({
                   placeholderTextColor={theme.colors.placeholder}
                   selectionColor={typeColor}
                   value={description}
-                  onChangeText={setDescription}
-                  onFocus={() => revealFocusedField('end')}
+                  onChangeText={(text) => {
+                    setDescription(text);
+                    setSuggestionsVisible(text.trim().length >= 2);
+                  }}
+                  onFocus={() => {
+                    revealFocusedField('end');
+                  }}
                   multiline
                   numberOfLines={3}
                   textAlignVertical="top"
                   accessibilityLabel="Note (optional)"
                 />
+
+                {suggestionsVisible && noteSuggestions.length > 0 ? (
+                  <View
+                    style={[
+                      styles.suggestionPanel,
+                      { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
+                    ]}
+                  >
+                    <View style={styles.suggestionHeader}>
+                      <Text style={[styles.suggestionHeaderText, { color: theme.colors.textSecondary }]}>
+                        RECENT NOTES
+                      </Text>
+                      <Pressable
+                        onPress={() => setSuggestionsVisible(false)}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel="Hide note suggestions"
+                      >
+                        <MaterialCommunityIcons
+                          name="close"
+                          size={15}
+                          color={theme.colors.textSecondary}
+                        />
+                      </Pressable>
+                    </View>
+                    <View style={styles.suggestionList}>
+                      {noteSuggestions.map((suggestion, index) => (
+                        <Pressable
+                          key={suggestion}
+                          onPress={() => {
+                            setDescription(suggestion);
+                            setSuggestionsVisible(false);
+                            setNoteSuggestions([]);
+                            Keyboard.dismiss();
+                          }}
+                          style={({ pressed }) => [
+                            styles.suggestionRow,
+                            index > 0 && {
+                              borderTopWidth: StyleSheet.hairlineWidth,
+                              borderTopColor: theme.colors.border,
+                            },
+                            pressed && styles.pressed,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Use note: ${suggestion}`}
+                        >
+                          <MaterialCommunityIcons
+                            name="history"
+                            size={15}
+                            color={theme.colors.textSecondary}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.suggestionText, { color: theme.colors.text }]}
+                          >
+                            {suggestion}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
               </View>
 
               {budgetWarning && !errors.amount && !errors.categoryId ? (
@@ -954,6 +1105,7 @@ const styles = StyleSheet.create({
     minHeight: 104,
     borderRadius: 19,
     borderWidth: 1,
+    overflow: 'hidden',
   },
   noteInput: {
     minHeight: 102,
@@ -961,6 +1113,37 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     fontSize: 15,
     lineHeight: 22,
+  },
+  suggestionPanel: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  suggestionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  suggestionHeaderText: {
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  suggestionList: {
+    paddingBottom: 2,
+  },
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  suggestionText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 19,
   },
   warningBanner: {
     marginTop: 16,
