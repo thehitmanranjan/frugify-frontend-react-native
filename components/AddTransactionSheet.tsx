@@ -28,6 +28,7 @@ import { useDate } from '../contexts/DateContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLocalBudgets } from '../hooks/useBudgets';
 import { useCombinedSummary } from '../hooks/useCombinedTransactions';
+import { useSettings } from '../contexts/SettingsContext';
 import { getQueryTimeFormat } from '../lib/date-utils';
 import { CATEGORY_COLORS, CATEGORY_ICONS } from '../lib/categoryVisuals';
 import { useKeyboardHeight } from '../hooks/useKeyboardHeight';
@@ -50,7 +51,12 @@ export default function AddTransactionSheet({
   transaction,
 }: AddTransactionSheetProps) {
   const isEditMode = !!transaction;
-  const { data: categories, isLoading: isCategoriesLoading } = useCategories(transactionType);
+  const { trackIncomeEnabled } = useSettings();
+  const editingIncome = isEditMode && transaction?.category?.type === 'income';
+  const effectiveType: 'expense' | 'income' =
+    trackIncomeEnabled || editingIncome ? transactionType : 'expense';
+  const isIncome = effectiveType === 'income';
+  const { data: categories, isLoading: isCategoriesLoading } = useCategories(effectiveType);
   const createTransaction = useCreateLocalTransaction();
   const updateTransactionLocal = useUpdateLocalTransaction();
   const deleteTransaction = useDeleteTransaction();
@@ -161,7 +167,7 @@ export default function AddTransactionSheet({
   let budgetWarning: string | null = null;
   let isOverBudgetForSave = false;
 
-  if (transactionType === 'expense' && amount && !isNaN(parseFloat(amount)) && parseFloat(amount) > 0 && budgets && summary) {
+  if (effectiveType === 'expense' && amount && !isNaN(parseFloat(amount)) && parseFloat(amount) > 0 && budgets && summary) {
     const numAmount = parseFloat(amount);
     const overallBudget = budgets.find((b) => b.categoryId === null);
     const categoryBudget = categoryId ? budgets.find((b) => b.categoryId?.toString() === categoryId) : null;
@@ -215,7 +221,7 @@ export default function AddTransactionSheet({
       }
       setErrors({ amount: '', categoryId: '' });
     }
-  }, [isVisible, transactionType, isEditMode, transaction, currentDate]);
+  }, [isVisible, effectiveType, isEditMode, transaction, currentDate]);
 
   const executeSave = () => {
     // Close modal immediately for instant feedback
@@ -301,7 +307,7 @@ export default function AddTransactionSheet({
     try {
       createCategory.mutate({
         name: newCategoryName,
-        type: transactionType,
+        type: effectiveType,
         color: newCategoryColor,
         icon: newCategoryIcon,
       }, {
@@ -325,7 +331,6 @@ export default function AddTransactionSheet({
     }
   };
 
-  const isIncome = transactionType === 'income';
   const typeLabel = isIncome ? 'Income' : 'Expense';
   const typeColor = isIncome ? theme.colors.success : theme.colors.primary;
   const typeSoftColor = isIncome ? theme.colors.successSoft : theme.colors.primaryContainer;
@@ -711,7 +716,7 @@ export default function AddTransactionSheet({
             <View style={styles.headerContent}>
               <SheetHeader
                 title="Choose a category"
-                subtitle={`Choose where this ${transactionType} belongs.`}
+                subtitle={`Choose where this ${effectiveType} belongs.`}
                 onClose={() => setShowCategoryPicker(false)}
               />
             </View>
@@ -736,7 +741,7 @@ export default function AddTransactionSheet({
                 </View>
               ) : (
                 categories
-                  .filter(category => category.type === transactionType)
+                  .filter(category => category.type === effectiveType)
                   .sort((a, b) => a.name.localeCompare(b.name))
                   .map((category) => {
                     const selected = category.id.toString() === categoryId;

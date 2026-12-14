@@ -30,6 +30,7 @@ import { useDate } from '../contexts/DateContext';
 import { useSearch } from '../contexts/SearchContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSync } from '../contexts/SyncContext';
+import { useSettings } from '../contexts/SettingsContext';
 import { formatTransactionDate, getProRataBudget, getQueryTimeFormat } from '../lib/date-utils';
 import { formatTransactionAmount } from '../lib/formatters';
 import { useLocalBudgets } from '../hooks/useBudgets';
@@ -49,6 +50,7 @@ type CategoryGroup = {
 
 export default function HomeScreen() {
   const { theme } = useTheme();
+  const { trackIncomeEnabled } = useSettings();
   const { searchTarget, clearSearchTarget } = useSearch();
   const { triggerSync, syncing } = useSync();
   const insets = useSafeAreaInsets();
@@ -295,19 +297,21 @@ export default function HomeScreen() {
       >
         <MaterialCommunityIcons name="microphone-outline" size={23} color={theme.colors.primary} />
       </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Add income"
-        onPress={() => showAddTransaction('income')}
-        style={({ pressed }) => [
-          styles.incomeAction,
-          { backgroundColor: theme.colors.elevated, borderColor: theme.colors.border, shadowColor: theme.colors.text },
-          pressed && styles.actionPressed,
-        ]}
-      >
-        <MaterialCommunityIcons name="arrow-down-left" size={19} color={theme.colors.success} />
-        <Text style={[styles.incomeActionText, { color: theme.colors.success }]}>Income</Text>
-      </Pressable>
+      {trackIncomeEnabled && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add income"
+          onPress={() => showAddTransaction('income')}
+          style={({ pressed }) => [
+            styles.incomeAction,
+            { backgroundColor: theme.colors.elevated, borderColor: theme.colors.border, shadowColor: theme.colors.text },
+            pressed && styles.actionPressed,
+          ]}
+        >
+          <MaterialCommunityIcons name="arrow-down-left" size={19} color={theme.colors.success} />
+          <Text style={[styles.incomeActionText, { color: theme.colors.success }]}>Income</Text>
+        </Pressable>
+      )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Add expense"

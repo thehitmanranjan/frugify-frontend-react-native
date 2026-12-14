@@ -30,7 +30,7 @@ export default function SettingsScreen() {
   const navigation = useNavigation<NavigationProp>();
   const { isDarkMode, toggleTheme, theme } = useTheme();
   const { user, logout, sendOtp, verifyOtp, resetPassword } = useAuth();
-  const { autoFillTransactionEnabled, toggleAutoFillTransaction, isLoading: settingsLoading } = useSettings();
+  const { autoFillTransactionEnabled, toggleAutoFillTransaction, trackIncomeEnabled, toggleTrackIncome, isLoading: settingsLoading } = useSettings();
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [currentStep, setCurrentStep] = useState<'otp' | 'password'>('otp');
   const [otp, setOtp] = useState('');
@@ -209,6 +209,25 @@ export default function SettingsScreen() {
                 trackColor={{ false: theme.colors.outline, true: theme.colors.primary }}
                 thumbColor={theme.colors.surface}
                 accessibilityLabel="Toggle dark mode"
+              />
+            }
+          />
+          <SettingRow
+            icon="wallet-outline"
+            title="Track income"
+            description={
+              trackIncomeEnabled
+                ? 'Show income options and income totals'
+                : 'Expense-only mode. Income options are hidden'
+            }
+            trailing={
+              <Switch
+                value={trackIncomeEnabled}
+                onValueChange={toggleTrackIncome}
+                disabled={settingsLoading}
+                trackColor={{ false: theme.colors.outline, true: theme.colors.primary }}
+                thumbColor={theme.colors.surface}
+                accessibilityLabel="Toggle income tracking"
               />
             }
           />

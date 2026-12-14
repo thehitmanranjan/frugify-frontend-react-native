@@ -10,6 +10,7 @@ import { getProRataBudget, getQueryTimeFormat } from '../lib/date-utils';
 import { formatCurrency } from '../lib/formatters';
 import { useTheme } from '../contexts/ThemeContext';
 import { useLocalBudgets } from '../hooks/useBudgets';
+import { useSettings } from '../contexts/SettingsContext';
 import { RootStackParamList } from '../App';
 
 const RING_SIZE = 106;
@@ -20,6 +21,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 export default function BudgetSummary() {
   const { timeRange, startDate, endDate } = useDate();
   const { theme } = useTheme();
+  const { trackIncomeEnabled } = useSettings();
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
   const startDateStr = getQueryTimeFormat(startDate);
   const endDateStr = getQueryTimeFormat(endDate);
@@ -59,7 +61,11 @@ export default function BudgetSummary() {
   const computedBudget = overallBudget
     ? getProRataBudget(overallBudget.amount, timeRange, startDate, monthlySummary?.expense || 0, expense)
     : 0;
-  const balance = overallBudget ? computedBudget - expense : income - expense;
+  const balance = overallBudget
+    ? computedBudget - expense
+    : trackIncomeEnabled
+      ? income - expense
+      : expense;
   const progressBase = overallBudget ? computedBudget : income;
   const rawProgress = progressBase > 0 ? expense / progressBase : expense > 0 ? 1 : 0;
   const progress = Math.max(0, Math.min(rawProgress, 1));
@@ -90,7 +96,11 @@ export default function BudgetSummary() {
         <View style={styles.balanceRow}>
           <View style={styles.balanceCopy}>
             <Text style={[styles.balanceLabel, { color: theme.colors.heroMuted }]}>
-              {overallBudget ? 'Available to spend' : 'Net balance'}
+              {overallBudget
+                ? 'Available to spend'
+                : trackIncomeEnabled
+                  ? 'Net balance'
+                  : 'Spent this period'}
             </Text>
             <Text
               style={[styles.balanceValue, { color: balance < 0 ? '#FFC0C3' : theme.colors.heroText }]}
@@ -103,7 +113,9 @@ export default function BudgetSummary() {
             <Text style={[styles.balanceHint, { color: theme.colors.heroMuted }]} numberOfLines={2}>
               {overallBudget
                 ? `${formatCurrency(expense)} spent of ${formatCurrency(computedBudget)}`
-                : 'Income minus expenses for this period'}
+                : trackIncomeEnabled
+                  ? 'Income minus expenses for this period'
+                  : 'Total expenses for this period'}
             </Text>
           </View>
 
@@ -139,17 +151,19 @@ export default function BudgetSummary() {
         </View>
 
         <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <View style={[styles.statIcon, { backgroundColor: 'rgba(196,236,174,0.13)' }]}>
-              <MaterialCommunityIcons name="arrow-down-left" size={18} color={theme.colors.heroAccent} />
+          {trackIncomeEnabled && (
+            <View style={styles.statCard}>
+              <View style={[styles.statIcon, { backgroundColor: 'rgba(196,236,174,0.13)' }]}>
+                <MaterialCommunityIcons name="arrow-down-left" size={18} color={theme.colors.heroAccent} />
+              </View>
+              <View style={styles.statCopy}>
+                <Text style={[styles.statLabel, { color: theme.colors.heroMuted }]}>Money in</Text>
+                <Text style={[styles.statValue, { color: theme.colors.heroText }]} numberOfLines={1} adjustsFontSizeToFit>
+                  {formatCurrency(income)}
+                </Text>
+              </View>
             </View>
-            <View style={styles.statCopy}>
-              <Text style={[styles.statLabel, { color: theme.colors.heroMuted }]}>Money in</Text>
-              <Text style={[styles.statValue, { color: theme.colors.heroText }]} numberOfLines={1} adjustsFontSizeToFit>
-                {formatCurrency(income)}
-              </Text>
-            </View>
-          </View>
+          )}
           <View style={styles.statCard}>
             <View style={[styles.statIcon, { backgroundColor: 'rgba(255,192,195,0.12)' }]}>
               <MaterialCommunityIcons name="arrow-up-right" size={18} color="#FFC0C3" />
