@@ -161,6 +161,29 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    /**
+     * ML Kit's Latin OCR can read the Indian rupee glyph (₹) as the digit "7".
+     * Correct the unambiguous case where that "7" is a separate token immediately
+     * before an amount on a financial/payment line. Do not rewrite arbitrary
+     * numbers such as 7,500 or IDs elsewhere in the screenshot.
+     */
+    private fun normalizeRupeeSymbolOcr(text: String): String {
+        val financialContext = Regex(
+            "(?i)\\b(amount|debited|credited|paid|payment|purchase|spent|received|transferred|txn|transaction|total|balance|upi|sent)\\b"
+        )
+        val rupeeAsSeven = Regex(
+            "(?<![\\d\\w])7(?=\\s+(?:\\d{1,3}(?:,\\d{2,3})+|\\d{2,})(?:\\.\\d{1,2})?(?!\\d))"
+        )
+
+        return text.lines().joinToString("\\n") { line ->
+            if (financialContext.containsMatchIn(line)) {
+                rupeeAsSeven.replace(line, "₹")
+            } else {
+                line
+            }
+        }
+    }
+
     @ReactMethod
     fun recognizeText(path: String, promise: Promise) {
         try {
@@ -175,7 +198,9 @@ class ShareIntentModule(private val reactContext: ReactApplicationContext) :
             val image = InputImage.fromFilePath(reactContext, imageUri)
             TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                 .process(image)
-                .addOnSuccessListener { result -> promise.resolve(result.text) }
+                .addOnSuccessListener { result ->
+                    promise.resolve(normalizeRupeeSymbolOcr(result.text))
+                }
                 .addOnFailureListener { error -> promise.reject("ocr_error", error) }
         } catch (error: Exception) {
             promise.reject("ocr_error", error)
